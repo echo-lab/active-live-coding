@@ -1642,15 +1642,14 @@ td {
   border-color: black;
 }
 
+/* Mostly looks like a normal (white) tab, with a brief yellow flash each cycle. */
 @keyframes cm-answer-tab-flash {
-  /* 0%, 100% { border-color: #646cffab; } */
-  0%, 100% { background-color: #ffe600; }
-  50%       { background-color: #ffbe41; }
+  0%, 100% { background-color: #fff; }
+  50%           { background-color: #e3e5ff; }
 }
 
 .exercise-open .cm-version-block-tab.my-answer:not(.selected) {
-  /* background-color: #ffe700; */
-  animation: cm-answer-tab-flash 2.0s ease-in-out infinite;
+  animation: cm-answer-tab-flash 1.5s ease-in-out infinite;
 }
 
 
