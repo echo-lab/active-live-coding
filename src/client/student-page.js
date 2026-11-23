@@ -275,6 +275,9 @@ async function initialize({
     // A finished poll pops open on its own only if it won't pull a student who isn't following
     // away from where they are.
     shouldAutoOpenFinished: (ex) => workspace.following || workspace.fileIdForExercise(ex) === workspace.activeId,
+    // A student who's following gets their cursor put straight into a new poll's answer box
+    // (not while presenting the instructor's view -- same as for code exercises).
+    shouldFocusNewPoll: () => workspace.following && workspace.followOffscreenMode !== "scroll",
     openHistoricalView: (ex) => historicalController.open(ex, activitiesManager),
     closeHistoricalView: () => historicalController.returnToLive(),
   });

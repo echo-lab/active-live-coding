@@ -250,6 +250,16 @@ export class StudentActivePollPopover {
     this._onClose?.();
   }
 
+  // Puts the cursor in the open poll's answer box (text polls only -- multiple choice has none).
+  // An anchored popover may not be attached until the editor finishes scrolling to it.
+  focusAnswer() {
+    const textarea = this._rootEl?.querySelector(".poll-instructions-input");
+    if (!textarea) return;
+    const focus = () => { if (textarea.isConnected) textarea.focus({ preventScroll: true }); };
+    if (textarea.isConnected) focus();
+    else requestAnimationFrame(focus);
+  }
+
   _myResponse(exercise) {
     return exercise.ExerciseResponses.find((r) => r.student_id === this._student_id);
   }

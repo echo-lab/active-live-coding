@@ -96,10 +96,12 @@ export function isAnchorDeleted(ex) {
 // MARK: Student Panel
 export class StudentActivitiesPanel {
   // shouldAutoOpenFinished(ex): whether a poll that just finished should pop open its results
-  // (and reveal its code) on its own -- default: always.
-  constructor(manager, { student_id, onPollPanelOpenChange, activePopover, completePopover, getAnchor, scrollToExercise, openHistoricalView, closeHistoricalView, shouldAutoOpenFinished = null, reviewMode = false }) {
+  // (and reveal its code) on its own -- default: always. shouldFocusNewPoll(ex): whether a poll
+  // that was just created should also put the cursor in its answer box -- default: never.
+  constructor(manager, { student_id, onPollPanelOpenChange, activePopover, completePopover, getAnchor, scrollToExercise, openHistoricalView, closeHistoricalView, shouldAutoOpenFinished = null, shouldFocusNewPoll = null, reviewMode = false }) {
     this.manager = manager;
     this._shouldAutoOpenFinished = shouldAutoOpenFinished ?? (() => true);
+    this._shouldFocusNewPoll = shouldFocusNewPoll ?? (() => false);
     this.student_id = student_id;
     this.onPollPanelOpenChange = onPollPanelOpenChange;
     this._activePopover = activePopover;
@@ -137,7 +139,9 @@ export class StudentActivitiesPanel {
     this.manager.addEventListener("exerciseCreated", ({ detail: { exercise } }) => {
       this._renderList();
       if (exercise.type !== "POLL" && exercise.type !== "POLL_MCQ") return;
-      this._openActivePopover(exercise);
+      // Asked before opening: revealing the poll's code can change whether they're following.
+      const focus = this._shouldFocusNewPoll(exercise);
+      this._openActivePopover(exercise, { focus });
     });
 
     this.manager.addEventListener("exerciseFinished", ({ detail: { exercise } }) => {
@@ -169,11 +173,12 @@ export class StudentActivitiesPanel {
   // already be on-screen (e.g. page load, or the user scrolled away since it opened). No-ops
   // when the anchor's gone: the historical tab already shows its own popover, and students have
   // no sidebar summary to fall back to, so there's nothing else to do here.
-  _openActivePopover(ex) {
+  _openActivePopover(ex, { focus = false } = {}) {
     if (this.reviewMode) return this._openFinished(ex);
     if (isAnchorDeleted(ex)) return;
     this._scrollToExercise?.(ex);
     this._activePopover.open({ exercise: ex, anchor: this._getAnchor(ex) });
+    if (focus) this._activePopover.focusAnswer();
     this._notifyPollHighlight(ex.id);
   }
 

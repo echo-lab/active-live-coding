@@ -204,6 +204,7 @@ export class StudentVersionBlockWidget extends WidgetType {
     this.tabEls[index]?.classList.add("selected");
     this._mountEditor(index);
     this._applyInstructorMark();
+    this._syncSubmitBtn();
   }
 
   _selectStudentTab() {
@@ -213,6 +214,25 @@ export class StudentVersionBlockWidget extends WidgetType {
     this._studentTabSelected = true;
     if (this._studentAnswerEl) this._studentAnswerEl.hidden = false;
     this._applyInstructorMark();
+    this._syncSubmitBtn();
+  }
+
+  // "Submit" only shows during an active exercise, while the student is looking at their answer.
+  _syncSubmitBtn() {
+    if (!this._submitBtn) return;
+    this._submitBtn.hidden = !this._studentAnswerEl || this._exerciseReadOnly || !this._studentTabSelected;
+  }
+
+  // Puts the cursor in the student's answer (e.g. a new exercise while they were following). If
+  // the widget isn't on screen yet, toDOM does it once it is.
+  focusAnswer() {
+    const view = this._studentAnswerView;
+    if (!view || this._exerciseReadOnly || !this._studentTabSelected) return;
+    if (view.dom.isConnected) {
+      view.contentDOM.focus({ preventScroll: true });
+    } else {
+      this._focusOnRender = true;
+    }
   }
 
   _mountEditor(index) {
@@ -292,11 +312,11 @@ export class StudentVersionBlockWidget extends WidgetType {
       this.variantContainer.appendChild(el);
       this.tabsContainer.appendChild(tab);
       if (!readOnly) {
-        this._submitBtn.hidden = false;
         if (priorAnswer) this._submitBtn.textContent = "Resubmit";
         this.variantContainer.classList.add("exercise-open");
       }
       if (select) this._selectStudentTab();
+      this._syncSubmitBtn();
     } else {
       // Not rendered yet: toDOM picks this up.
       this._studentTabSelected = select;
@@ -322,6 +342,7 @@ export class StudentVersionBlockWidget extends WidgetType {
       });
     }
     this._exerciseReadOnly = true;
+    this._focusOnRender = false;
     if (this._submitBtn) {
       this._submitBtn.hidden = true;
       this._submitBtn.disabled = true;
@@ -415,10 +436,15 @@ export class StudentVersionBlockWidget extends WidgetType {
     if (this._studentAnswerEl) {
       container.appendChild(this._studentAnswerEl);
       this.tabsContainer.appendChild(this._studentTabEl);
-      this._submitBtn.hidden = this._exerciseReadOnly;
       if (!this._exerciseReadOnly) container.classList.add("exercise-open");
       // Re-rendered (or activated before the first render): keep whichever tab was showing.
       if (this._studentTabSelected) this._selectStudentTab();
+      this._syncSubmitBtn();
+      if (this._focusOnRender) {
+        this._focusOnRender = false;
+        // toDOM's node isn't attached until CodeMirror inserts it.
+        requestAnimationFrame(() => this.focusAnswer());
+      }
     } else if (this._activitiesManager) {
       const ex = this._activitiesManager.getExerciseForVersionBlock(this.versionBlockId);
       if (ex) {

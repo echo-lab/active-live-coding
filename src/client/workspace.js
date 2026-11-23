@@ -536,7 +536,17 @@ export class StudentWorkspace extends Workspace {
   _bindActivitiesManager(manager) {
     if (this._followBoundManager !== manager && this.mode === "live") {
       this._onExerciseCreatedForFollow ??= ({ detail: { exercise } }) => {
-        if (exercise.type === "CODE_VARIANT" && this._autoSelectAnswer(exercise)) this.setFollowing(false);
+        if (exercise.type !== "CODE_VARIANT" || !this._autoSelectAnswer(exercise)) return;
+        const wasFollowing = this.following;
+        this.setFollowing(false);
+        // A student who was following gets their cursor put in their answer. Deferred: this
+        // listener runs before the version block's own, which opens the "My Answer" tab.
+        if (wasFollowing) {
+          queueMicrotask(() => {
+            const vbId = exercise.VersionBlockId;
+            this.editorForVersionBlock(vbId)?.getVersionBlock(vbId)?.focusAnswer?.();
+          });
+        }
       };
       this._followBoundManager?.removeEventListener("exerciseCreated", this._onExerciseCreatedForFollow);
       manager?.addEventListener("exerciseCreated", this._onExerciseCreatedForFollow);
