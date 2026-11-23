@@ -85,6 +85,10 @@ export const pollPopoversField = StateField.define({
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 const MARGIN = 12;
+// Minimum gap (px) between the top of the document and the top of an anchored panel.
+const MIN_TOP_GAP = 4;
+// Keep the arrow below the panel's 12px corner radius so it meets the flat left edge.
+const ARROW_MIN_TOP = 12;
 
 // Right edge (viewport px) of the widest line spanned by `[from, to)`, or null if unavailable
 // (e.g. no range, or a line isn't currently rendered because it's outside CM's viewport).
@@ -130,6 +134,25 @@ function positionAnchoredPopover(panelEl, anchorEl, scrollerEl, view, getRange) 
   const fitsInEditor = scrollerRect.right - panelWidth - MARGIN;
   const leftViewport = Math.max(Math.min(besideCode, fitsInEditor), scrollerRect.left + MARGIN);
   panelEl.style.left = `${leftViewport - anchorRect.left}px`;
+
+  // Vertically, the panel's CSS `top` may lift it above its anchor line (see `.single-line`). Near
+  // the top of the file that would push it above the document's first line, where the scroller
+  // clips it, so nudge it down just enough to keep its top edge inside the document. The arrow is
+  // moved up by the same amount (within the corner radius) so it keeps pointing at the code.
+  const cssTop = parseFloat(getComputedStyle(panelEl).top) || 0;
+  const naturalTop = anchorRect.top + cssTop;
+  const minTop = view.documentTop + MIN_TOP_GAP;
+  const shift = Math.max(0, minTop - naturalTop);
+  panelEl.style.marginTop = shift ? `${shift}px` : "";
+  const arrowEl = panelEl.querySelector(".poll-popover-arrow");
+  if (arrowEl) {
+    // Clear any previous override first so the computed value is always the stylesheet's.
+    arrowEl.style.top = "";
+    if (shift) {
+      const cssArrowTop = parseFloat(getComputedStyle(arrowEl).top) || 0;
+      arrowEl.style.top = `${Math.max(ARROW_MIN_TOP, cssArrowTop - shift)}px`;
+    }
+  }
 }
 
 // Drives continuous repositioning of every mounted popover anchor: CM's own update() cycle
