@@ -29,30 +29,9 @@ import { GET_JSON_REQUEST, POST_JSON_REQUEST } from "./utils.js";
 import { SOCKET_MESSAGE_TYPE } from "../shared-constants.js";
 import { keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
+import { scrollIntoViewAccurate } from "./cm-scroll.js";
 
 const FLUSH_CHANGES_FREQ = /*seconds=*/ 5 * 1000;
-
-// Scrolls a document position into view, centered in the viewport. Dispatches twice: once
-// immediately, to pull the target (possibly still off-screen, e.g. past a Version Block widget)
-// into CodeMirror's rendered viewport, and once more on the next animation frame -- only by then
-// has CodeMirror actually measured that content's height, so the second dispatch is what lands
-// accurately. A single dispatch can under/overshoot since CodeMirror's height estimate for
-// content it hasn't rendered yet is often wrong. `getFrom` is re-invoked before each dispatch so
-// the target tracks a live position; no-op if it returns null.
-export function scrollIntoViewAccurate(view, getFrom) {
-  const from = getFrom();
-  if (from == null) return;
-  const scroller = view.scrollDOM;
-  scroller.classList.add("cm-smooth-scroll");
-  view.dispatch({ effects: EditorView.scrollIntoView(from, { y: "center" }) });
-  requestAnimationFrame(() => {
-    const liveFrom = getFrom();
-    if (liveFrom != null) {
-      view.dispatch({ effects: EditorView.scrollIntoView(liveFrom, { y: "center" }) });
-    }
-  });
-  setTimeout(() => scroller.classList.remove("cm-smooth-scroll"), 600);
-}
 
 function scrollPollMarkerIntoView(view, id) {
   scrollIntoViewAccurate(view, () => getPollMarkerPosition(view.state, id).from);
@@ -259,10 +238,10 @@ export class StudentCodeEditor {
 
   // Scrolls a version block's anchored code into view -- used when it's selected from the
   // activities sidebar, mirroring InstructorCodeEditor.scrollToVersionBlock.
-  scrollToVersionBlock(versionBlockId) {
+  scrollToVersionBlock(versionBlockId, opts) {
     const widget = this.getVersionBlock(versionBlockId);
     if (!widget) return;
-    scrollIntoViewAccurate(this.view, () => widget.getPosition(this.view.state));
+    scrollIntoViewAccurate(this.view, () => widget.getPosition(this.view.state), opts);
   }
 
   // Mounts a popover panel as a CodeMirror decoration anchored to doc position `at`, keyed by
@@ -1070,14 +1049,6 @@ export class ReviewCodeEditor {
     if (baseDoc !== null) {
       this.view.dispatch({ effects: setExerciseBaseCode.of(baseDoc.join("\n")) });
     }
-  }
-
-  scrollToLine(lineNum) {
-    if (lineNum < 1 || lineNum > this.view.state.doc.lines) return;
-    const line = this.view.state.doc.line(lineNum);
-    this.view.dispatch({
-      effects: EditorView.scrollIntoView(line.from, { y: "start", yMargin: 20 }),
-    });
   }
 
   applyChanges(changes) {

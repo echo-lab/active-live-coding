@@ -1,5 +1,6 @@
 import { StateEffect, StateField } from "@codemirror/state";
-import { EditorView, ViewPlugin } from "@codemirror/view";
+import { ViewPlugin } from "@codemirror/view";
+import { scrollIntoViewAccurate } from "./cm-scroll.js";
 import { setInstructorSelection } from "./cm-extensions.js";
 import { INSTRUCTOR_AWARENESS, restartFlash } from "./instructor-awareness-config.js";
 
@@ -162,9 +163,10 @@ export function instructorAwareness({ isActive, shouldAutoScroll = () => false }
       }
 
       scrollToInstructor(y = "center") {
-        const pos = this._targetPos() ?? this.lastActivityPos;
-        if (pos == null || pos > this.view.state.doc.length) return;
-        this.view.dispatch({ effects: EditorView.scrollIntoView(pos, { y, yMargin: 40 }) });
+        scrollIntoViewAccurate(this.view, () => {
+          const p = this._targetPos() ?? this.lastActivityPos;
+          return p == null || p > this.view.state.doc.length ? null : p;
+        }, { y, yMargin: 40 });
       }
 
       destroy() {

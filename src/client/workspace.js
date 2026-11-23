@@ -532,24 +532,29 @@ export class StudentWorkspace extends Workspace {
     return !this.following;
   }
 
-  // A new code exercise switched the student to "My Answer" (see StudentVersionBlockWidget).
+  // A new code exercise: bring its block into view if it's off screen in the open file, and if it
+  // switched the student to "My Answer" (see StudentVersionBlockWidget), stop following.
   _bindActivitiesManager(manager) {
     if (this._followBoundManager !== manager && this.mode === "live") {
-      this._onExerciseCreatedForFollow ??= ({ detail: { exercise } }) => {
-        if (exercise.type !== "CODE_VARIANT" || !this._autoSelectAnswer(exercise)) return;
+      this._onExerciseCreated ??= ({ detail: { exercise } }) => {
+        if (exercise.type !== "CODE_VARIANT") return;
+        const vbId = exercise.VersionBlockId;
+        if (this.fileIdForExercise(exercise) === this.activeId) {
+          this.editorForVersionBlock(vbId)?.scrollToVersionBlock(vbId, { y: "nearest", yMargin: 40 });
+        }
+        if (!this._autoSelectAnswer(exercise)) return;
         const wasFollowing = this.following;
         this.setFollowing(false);
         // A student who was following gets their cursor put in their answer. Deferred: this
         // listener runs before the version block's own, which opens the "My Answer" tab.
         if (wasFollowing) {
           queueMicrotask(() => {
-            const vbId = exercise.VersionBlockId;
             this.editorForVersionBlock(vbId)?.getVersionBlock(vbId)?.focusAnswer?.();
           });
         }
       };
-      this._followBoundManager?.removeEventListener("exerciseCreated", this._onExerciseCreatedForFollow);
-      manager?.addEventListener("exerciseCreated", this._onExerciseCreatedForFollow);
+      this._followBoundManager?.removeEventListener("exerciseCreated", this._onExerciseCreated);
+      manager?.addEventListener("exerciseCreated", this._onExerciseCreated);
       this._followBoundManager = manager;
     }
     super._bindActivitiesManager(manager);

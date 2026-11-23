@@ -1,7 +1,7 @@
 import { EditorView } from "codemirror";
 import { EditorState, Text } from "@codemirror/state";
 import { basicExtensions, capLength } from "./cm-extensions.js";
-import { scrollIntoViewAccurate } from "./code-editors.js";
+import { scrollIntoViewAccurate } from "./cm-scroll.js";
 import {
   addVersionBlockEffect,
   versionBlockExtensions,

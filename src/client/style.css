@@ -455,6 +455,11 @@ pre {
 .cm-smooth-scroll {
   scroll-behavior: smooth;
 }
+@media (prefers-reduced-motion: reduce) {
+  .cm-smooth-scroll {
+    scroll-behavior: auto;
+  }
+}
 .cm-wrap {
   border: 1px solid silver;
 }
