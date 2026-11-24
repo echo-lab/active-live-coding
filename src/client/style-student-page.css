@@ -7,22 +7,6 @@
   padding-top: 0px;
 }
 
-#student-page-interface .parent-container {
-  display: grid;
-  grid-template-columns: [code-start] 49% [gutter-start] 8px [activities-start] calc(51% - 12px) [activities-end];
-  grid-template-rows: [toolbar] 40px [code] auto [resizer] 36px [console] 200px;
-  grid-template-areas:
-    "code-tabs gutter activities-display"
-    "code-display gutter activities-display"
-    "resizer gutter activities-display"
-    "code-output gutter activities-display";
-
-  min-width: 712px;
-  width: 100%;
-  height: 90vh;
-  position: relative;
-}
-
 #code-tabs {
   grid-area: code-tabs;
 }
@@ -33,48 +17,7 @@
 
 #student-page-interface #output-container {
   grid-area: code-output;
-}
-
-#activities-container {
-  grid-area: activities-display;
-  border: solid 1px lightgrey;
-  border-radius: 0px 15px 15px 0px; /* only round the outer right corners */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-/* Slide-in/out transition for opening/closing the activities panel. Kept behind a JS-toggled
-   class (rather than always-on) so manual gutter dragging and the initial collapsed page load
-   both stay instant -- only programmatic open/close animates. Keep duration/easing identical to
-   the matching rules in style.css. */
-#student-page-interface .parent-container.panel-animating {
-  transition: grid-template-columns 220ms ease-in-out;
-}
-
-#activities-container.panel-animating {
-  transition: opacity 220ms ease-in-out;
-}
-
-#student-page-interface #code-tabs {
-  border-radius: 5px 0px 0px 0px; /* only round the outer top-left corner */
-}
-
-#student-page-interface #output-container {
-  border-radius: 0px 0px 0px 15px; /* only round the outer bottom-left corner */
   height: auto; /* let the grid row control height so borders don't overflow */
-}
-
-/* While the activities panel is collapsed, the code pane's right edge IS the outer right edge
-   of the whole layout (there's no activities-container to its right to round instead), so round
-   its top-right/bottom-right corners too, matching the panel's own outer corners when open. */
-#student-page-interface .parent-container.collapsed #code-tabs {
-  border-radius: 5px 15px 0px 0px;
-}
-
-#student-page-interface .parent-container.collapsed #output-container {
-  border-radius: 0px 0px 15px 15px;
 }
 
 #activities-placeholder {
@@ -258,7 +201,7 @@
 
 .file-tree-row.instructor-activity,
 .file-tabs-overflow-btn.instructor-activity,
-.file-tree-toggle.instructor-activity {
+.activity-bar-btn.instructor-activity {
   animation: instructor-flash-row var(--instructor-flash-ms, 600ms) ease-out;
 }
 
@@ -371,7 +314,7 @@
 @media (prefers-reduced-motion: reduce) {
   .file-tree-row.instructor-activity,
   .file-tabs-overflow-btn.instructor-activity,
-  .file-tree-toggle.instructor-activity,
+  .activity-bar-btn.instructor-activity,
   .code-tab.file-tab.instructor-activity {
     animation: none;
     background-color: var(--instructor-glow);

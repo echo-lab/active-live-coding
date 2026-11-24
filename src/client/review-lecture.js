@@ -1,42 +1,37 @@
 import "./style.css";
 import "./style-student-page.css";
+import "./style-side-panel.css";
 import "./style-review-lecture.css";
 
 import { createNoopSocket, GET_JSON_REQUEST } from "./utils.js";
 import { setVersionBlockReadOnly } from "./cm-version-widget.js";
 import { LectureFileSystem } from "./file-system.js";
 import { StudentWorkspace } from "./workspace.js";
-import { makeActivitiesPanelResizable } from "./shared-interactions.js";
 import { StudentActivitiesPanel } from "./activities-panel.js";
 import { StudentActivitiesManager } from "./activities-manager.js";
 import { StudentPollCompletePopover } from "./poll-complete-popover.js";
 import { PollPopoverCoordinator } from "./poll-popover-coordinator.js";
 import { createHistoricalViewController } from "./historical-view-controller.js";
+import { SidePanel } from "./side-panel.js";
 
 const codeContainersHost = document.querySelector("#code-containers");
 const fileTabsEl = document.querySelector("#file-tabs");
 const workspaceRow = document.querySelector("#workspace-row");
-const parentContainer = document.querySelector(".parent-container");
 const reviewErrorEl = document.querySelector("#review-error");
 const reviewBannerEl = document.querySelector("#review-banner");
 
-const activitiesResizer = document.querySelector("#resize-activities");
-const activitiesContainer = document.querySelector("#activities-container");
-const { openPanel: openActivitiesPanel, closePanel: closeActivitiesPanel } = makeActivitiesPanelResizable(
-  parentContainer,
-  activitiesResizer,
-  activitiesContainer,
-  document.querySelector("#open-activities-panel"),
-  /*gutterWidth=*/ 12,
-  /*minCodeWidth=*/ 400,
-  /*minActivitiesWidth=*/ 300,
-  /*initiallyCollapsed*/ true
-);
-
-document.querySelector("#open-activities-panel").addEventListener("click", openActivitiesPanel);
-document.querySelector("#student-activities-list-close").addEventListener("click", () => {
-  historicalController.returnToLive();
-  closeActivitiesPanel();
+const sidePanel = new SidePanel({
+  barEl: document.querySelector("#activity-bar"),
+  slotEl: document.querySelector("#side-panel"),
+  panels: {
+    files: document.querySelector("#file-tree-panel"),
+    activities: document.querySelector("#activities-container"),
+  },
+  storageKey: "side_panel_review",
+});
+// Leaving the activities list also leaves any historical view opened from it.
+sidePanel.addEventListener("change", ({ detail: { previous } }) => {
+  if (previous === "activities") historicalController.returnToLive();
 });
 
 // Whichever student this browser belongs to (if any) -- read directly rather than via
@@ -91,6 +86,7 @@ function initialize({ name, isFinished, sessionNumber, files = [], exercises = [
     containersHostEl: codeContainersHost,
     tabsEl: fileTabsEl,
     treePanelEl: document.querySelector("#file-tree-panel"),
+    treeStandInEl: sidePanel.button("files"),
     sessionNumber,
     activitiesManager,
     versionBlocks,
@@ -98,6 +94,8 @@ function initialize({ name, isFinished, sessionNumber, files = [], exercises = [
     mode: "review",
     onOpenPollMarker: (exerciseId) => activitiesPanel?.showExerciseById(exerciseId),
   });
+  workspace.tree.setHidden(sidePanel.current !== "files");
+  sidePanel.addEventListener("change", ({ detail: { current } }) => workspace.tree.setHidden(current !== "files"));
   // Opening a file tab leaves the historical view.
   workspace.addEventListener("viewchange", ({ detail: { source } }) => {
     if (source === "user") historicalController.returnToLive();

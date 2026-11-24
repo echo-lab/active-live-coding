@@ -1,5 +1,6 @@
 import "./style.css";
 import "./style-student-page.css";
+import "./style-side-panel.css";
 
 import { getEmail, getUserID, joinLectureRoom, POST_JSON_REQUEST, showStaleTabOverlay, takeLectureFromUrl } from "./utils.js";
 
@@ -9,7 +10,6 @@ import { PythonCodeRunner } from "./code-runner.js";
 import {
   Console,
   initEventLogging,
-  makeActivitiesPanelResizable,
   makeConsoleResizable,
   RunInteractions,
   setUpChangeEmail,
@@ -27,6 +27,7 @@ import { StudentActivePollPopover } from "./poll-active-popover.js";
 import { StudentPollCompletePopover } from "./poll-complete-popover.js";
 import { PollPopoverCoordinator } from "./poll-popover-coordinator.js";
 import { createHistoricalViewController } from "./historical-view-controller.js";
+import { SidePanel, bindLiveExerciseBadge } from "./side-panel.js";
 import { INSTRUCTOR_AWARENESS, GlowTracker } from "./instructor-awareness-config.js";
 
 const codeContainersHost = document.querySelector("#code-containers");
@@ -38,23 +39,18 @@ const consoleResizer = document.querySelector("#resize-console");
 makeConsoleResizable(codeOutputsContainer, consoleResizer);
 setupDropdownMenu(document.querySelector("#settings-menu-btn"), document.querySelector("#settings-menu"));
 
-const activitiesResizer = document.querySelector("#resize-activities");
-const activitiesContainer = document.querySelector("#activities-container");
-const { openPanel: openActivitiesPanel, closePanel: closeActivitiesPanel } = makeActivitiesPanelResizable(
-  document.querySelector(".parent-container"),
-  activitiesResizer,
-  activitiesContainer,
-  document.querySelector("#open-activities-panel"),
-  /*gutterWidth=*/ 5,
-  /*minCodeWidth=*/ 400,
-  /*minActivitiesWidth=*/ 300,
-  /*initiallyCollapsed*/true
-);
-
-document.querySelector("#open-activities-panel").addEventListener("click", openActivitiesPanel);
-document.querySelector("#student-activities-list-close").addEventListener("click", () => {
-  historicalController.returnToLive();
-  closeActivitiesPanel();
+const sidePanel = new SidePanel({
+  barEl: document.querySelector("#activity-bar"),
+  slotEl: document.querySelector("#side-panel"),
+  panels: {
+    files: document.querySelector("#file-tree-panel"),
+    activities: document.querySelector("#activities-container"),
+  },
+  storageKey: "side_panel_student",
+});
+// Leaving the activities list also leaves any historical view opened from it.
+sidePanel.addEventListener("change", ({ detail: { previous } }) => {
+  if (previous === "activities") historicalController.returnToLive();
 });
 
 // Handle the email stuff.
@@ -127,6 +123,7 @@ async function initialize({
     containersHostEl: codeContainersHost,
     tabsEl: fileTabsEl,
     treePanelEl: document.querySelector("#file-tree-panel"),
+    treeStandInEl: sidePanel.button("files"),
     sessionNumber,
     activitiesManager,
     versionBlocks,
@@ -134,6 +131,9 @@ async function initialize({
     socket,
     onOpenPollMarker: (exerciseId) => activitiesPanel?.showExerciseById(exerciseId),
   });
+  workspace.tree.setHidden(sidePanel.current !== "files");
+  sidePanel.addEventListener("change", ({ detail: { current } }) => workspace.tree.setHidden(current !== "files"));
+  bindLiveExerciseBadge(sidePanel, activitiesManager);
   // Opening a file tab leaves the historical view.
   workspace.addEventListener("viewchange", ({ detail: { source } }) => {
     if (source === "user") historicalController.returnToLive();

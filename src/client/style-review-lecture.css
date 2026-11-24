@@ -1,10 +1,10 @@
-/* review-lecture.html reuses the student page's grid layout (style-student-page.css) but
-   drops the console row -- the review page has no "Run" capability. */
-#student-page-interface.review-page .parent-container {
+/* review-lecture.html reuses the shared editor grid (#workspace-row > .parent-container in
+   style.css) but drops the console row -- the review page has no "Run" capability. */
+#student-page-interface.review-page #workspace-row > .parent-container {
   grid-template-rows: [toolbar] 40px [code] auto;
   grid-template-areas:
-    "code-tabs gutter activities-display"
-    "code-display gutter activities-display";
+    "code-tabs"
+    "code-display";
 }
 
 .review-mode-label {

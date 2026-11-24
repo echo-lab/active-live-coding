@@ -12,6 +12,22 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-text-size-adjust: 100%;
+
+  /* Design tokens. Only partly adopted so far: use them in new or rewritten rules. */
+  --brand: #646cff;
+  --brand-hover: #4a50cc;
+  --brand-tint: #e3e5ff;
+  --brand-resize: rgb(100 108 255 / 35%);
+  --text: #213547;
+  --text-muted: #666;
+  --border: lightgrey;
+  --surface-panel: #f7f8fd;
+  --surface-chrome: #eef0fc;
+  --surface-hover: #dfe2f7;
+  /* Status: live */
+  --live: #d97706;
+  --live-bg: #fef3c7;
+  --live-text: #92400e;
 }
 
 a {
@@ -161,7 +177,8 @@ span.sep {
   width: 100%;
   height: 100%;
   border: solid 1px lightgrey;
-  border-radius: 5px 15px 0px 0px;
+  /* Left corners square: the activity bar / side panel sits flush against the left edge. */
+  border-radius: 0 15px 0 0;
   box-sizing: border-box;
   background-color: #eef0fc
 }
@@ -170,22 +187,6 @@ span.sep {
   height: 100%;
   display: flex;
   align-content: flex-start;
-}
-
-#open-activities-panel {
-  background: none;
-  border: none;
-  padding: 0;
-  margin-right: 14px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-  font-size: 13px;
-  color: #646cff;
-  cursor: pointer;
-}
-
-#open-activities-panel:hover {
-  color: #4a50cc;
-  text-decoration: underline;
 }
 
 .code-tab {
@@ -302,7 +303,7 @@ span.sep {
   grid-area: code-output;
   overflow-y: auto;
   border: solid 1px lightgrey;
-  border-radius: 0px 0px 15px 15px;
+  border-radius: 0 0 15px 0; /* square bottom-left: see #code-tabs */
   height: 200px;
 }
 
@@ -923,106 +924,13 @@ td {
   padding-top: 0px;
 }
 
-#instructor-interface .parent-container {
-  display: grid;
-  grid-template-columns: [code-start] 49% [gutter-start] 8px [activities-start] calc(51% - 12px) [activities-end];
-  grid-template-rows: [toolbar] 40px [code] auto [resizer] 36px [console] 200px;
-  grid-template-areas:
-    "code-tabs gutter activities-display"
-    "code-display gutter activities-display"
-    "resizer gutter activities-display"
-    "code-output gutter activities-display";
-
-  min-width: 712px;
-  width: 100%;
-  height: 90vh;
-  position: relative;
-}
-
 #instructor-interface .code-container {
   grid-area: code-display;
 }
 
 #instructor-interface #output-container {
   grid-area: code-output;
-  border-radius: 0px 0px 0px 15px; /* only round the outer bottom-left corner */
   height: auto; /* let the grid row control height so borders don't overflow */
-}
-
-#instructor-interface #code-tabs {
-  border-radius: 5px 0px 0px 0px; /* only round the outer top-left corner */
-}
-
-/* While the activities panel is collapsed, the code pane's right edge IS the outer right edge
-   of the whole layout (there's no activities-container to its right to round instead), so round
-   its top-right/bottom-right corners too, matching the panel's own outer corners when open. */
-#instructor-interface .parent-container.collapsed #code-tabs {
-  border-radius: 5px 15px 0px 0px;
-}
-
-#instructor-interface .parent-container.collapsed #output-container {
-  border-radius: 0px 0px 15px 15px;
-}
-
-#instructor-interface #activities-container {
-  border-radius: 0px 15px 15px 0px; /* only round the outer right corners */
-  padding-bottom: 30px;
-  max-width: 630px;
-}
-
-/* Vertical gutter / resizer bar */
-#resize-activities {
-  grid-area: gutter;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  /* background-color: rgb(236, 236, 236); */
-  background-color: #eef0fc;
-  border-top: solid 1px lightgrey;
-  border-bottom: solid 1px lightgrey;
-  cursor: col-resize;
-  user-select: none;
-  z-index: 10;
-}
-
-#resize-activities:hover {
-  background-color: rgb(214, 212, 226);
-}
-
-#resize-activities.is-dragging {
-  background-color: rgb(192, 189, 206);
-}
-
-/* Hides the gutter bar entirely while the activities panel is collapsed -- without this it
-   stays visible (grey background + borders) even though its grid column is 0px wide. */
-#resize-activities.collapsed {
-  background-color: transparent;
-  border-left: none;
-  border-right: none;
-}
-
-/* Activities panel */
-#activities-container {
-  grid-area: activities-display;
-  border: solid 1px lightgrey;
-  border-radius: 15px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-/* Slide-in/out transition for opening/closing the activities panel. Kept behind a JS-toggled
-   class (rather than always-on) so manual gutter dragging and the initial collapsed page load
-   both stay instant -- only programmatic open/close animates. Keep duration/easing identical to
-   the matching rules in style-student-page.css. */
-#instructor-interface .parent-container.panel-animating {
-  transition: grid-template-columns 220ms ease-in-out;
-}
-
-#instructor-interface #activities-container.panel-animating {
-  transition: opacity 220ms ease-in-out;
 }
 
 #activities-placeholder {
@@ -1054,11 +962,6 @@ td {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-}
-
-#activities-container.has-content {
-  align-items: flex-start;
-  justify-content: flex-start;
 }
 
 /* List items */
@@ -1234,6 +1137,11 @@ td {
   border-radius: 4px;
   padding: 2px 7px;
   cursor: pointer;
+}
+
+/* The first action takes the leftover space before it, so the actions sit flush right. */
+.answer-display-label + .answer-display-action-btn {
+  margin-left: auto;
 }
 
 .answer-display-action-btn:hover {
@@ -2486,8 +2394,8 @@ td {
   border-color: transparent;
 }
 /* MARK: Multi-file workspace
-   The file tree sits beside .parent-container in a flex row rather than inside its CSS grid:
-   makeActivitiesPanelResizable rewrites the grid's columns as exactly three tracks. */
+   #workspace-row: the activity bar, the side panel (style-side-panel.css), then the editor and
+   output in .parent-container's grid. */
 
 #workspace-row {
   display: flex;
@@ -2496,103 +2404,22 @@ td {
 }
 
 #app #workspace-row > .parent-container {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: [toolbar] 40px [code] auto [resizer] 36px [console] 200px;
+  grid-template-areas:
+    "code-tabs"
+    "code-display"
+    "resizer"
+    "code-output";
   flex: 1 1 auto;
   width: auto;
   min-width: 0;
+  height: 90vh;
+  position: relative;
 }
 
 /* --- File tree --- */
-
-.file-tree-panel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  /* --file-tree-width is set (and clamped) by FileTreeView's drag handle. */
-  flex: 0 0 var(--file-tree-width, 190px);
-  width: var(--file-tree-width, 190px);
-  margin-right: 6px;
-  border: solid 1px lightgrey;
-  border-radius: 5px 0 0 15px;
-  background-color: #f7f8fd;
-  font-size: 13px;
-  overflow: hidden;
-  box-sizing: border-box;
-}
-
-.file-tree-panel.collapsed {
-  flex-basis: 30px;
-  width: 30px;
-}
-
-.file-tree-panel.collapsed .file-tree-title,
-.file-tree-panel.collapsed .file-tree-actions,
-.file-tree-panel.collapsed .file-tree-body,
-.file-tree-panel.collapsed .file-tree-resizer {
-  display: none;
-}
-
-.file-tree-resizer {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 6px;
-  cursor: col-resize;
-  z-index: 2;
-  touch-action: none;
-}
-
-.file-tree-resizer:hover,
-body.file-tree-resizing .file-tree-resizer {
-  background-color: rgba(100, 108, 255, 0.35);
-}
-
-body.file-tree-resizing {
-  cursor: col-resize;
-  user-select: none;
-}
-
-.file-tree-header {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 40px;
-  padding: 0 6px 0 4px;
-  border-bottom: solid 1px lightgrey;
-  background-color: #eef0fc;
-  box-sizing: border-box;
-  flex: 0 0 auto;
-}
-
-.file-tree-title {
-  flex: 1;
-  font-weight: 600;
-  color: #444;
-}
-
-.file-tree-toggle,
-.file-tree-action {
-  background: none;
-  border: none;
-  border-radius: 4px;
-  padding: 2px 4px;
-  color: #666;
-  cursor: pointer;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-}
-
-.file-tree-toggle:hover,
-.file-tree-action:hover {
-  background-color: #dfe2f7;
-  color: #333;
-}
-
-.file-tree-actions {
-  display: inline-flex;
-  gap: 2px;
-}
 
 .file-tree-body {
   flex: 1;
@@ -2700,15 +2527,8 @@ body.file-tree-resizing {
 }
 
 #code-tabs-inner {
-  /* Basis 0: take the leftover space, never squeeze the Activities button. */
   flex: 1 1 0;
   min-width: 0;
-}
-
-#code-tabs #open-activities-panel {
-  flex: 0 0 auto;
-  margin-left: 8px;
-  white-space: nowrap;
 }
 
 .file-tabs {
@@ -3011,9 +2831,8 @@ body.file-tree-resizing {
   margin-left: 0;
 }
 
-/* Non-flex stand-ins (the tab overflow button, the collapsed tree's toggle). */
-.file-tabs-overflow-btn .exercise-badge,
-.file-tree-toggle .exercise-badge {
+/* Non-flex stand-in: the tab overflow button. */
+.file-tabs-overflow-btn .exercise-badge {
   margin-left: 4px;
 }
 

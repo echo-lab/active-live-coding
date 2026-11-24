@@ -1,6 +1,7 @@
 import "../style.css";
 import "../style-student-page.css";
 import "../style-review-lecture.css";
+import "../style-side-panel.css";
 import "./style-admin.css";
 
 import { GET_JSON_REQUEST, createNoopSocket } from "../utils.js";

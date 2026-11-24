@@ -18,7 +18,7 @@ import { EVENT_TYPES, SOCKET_MESSAGE_TYPE, getMainFile, pathBasename, pathDirnam
 //                  "user" (tree/tab click), "exercise" (revealing an exercise's file), or "program".
 //   "activechange" {detail: {editor}} -- the active editor changed (incl. to null: no tab open).
 export class Workspace extends EventTarget {
-  constructor({ fs, containersHostEl, tabsEl, treePanelEl, editableTree = false, sessionNumber, activitiesManager, versionBlocks = [] }) {
+  constructor({ fs, containersHostEl, tabsEl, treePanelEl, treeStandInEl = null, editableTree = false, sessionNumber, activitiesManager, versionBlocks = [] }) {
     super();
     this.fs = fs;
     this.host = containersHostEl;
@@ -45,6 +45,7 @@ export class Workspace extends EventTarget {
 
     this.tree = new FileTreeView({
       panelEl: treePanelEl,
+      standInEl: treeStandInEl,
       fs,
       editable: editableTree,
       onOpenFile: (id) => this.openFile(id, { source: "user" }),

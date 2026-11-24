@@ -123,7 +123,7 @@ export function restartFlash(el, className) {
 // MARK: Active-exercise badge
 // The red "?" (the live-poll gutter marker's look) on tree rows / tabs whose file has an active
 // exercise (poll or code). `aggregate`: the element stands in for several files (a collapsed
-// folder, the collapsed tree's toggle, the tab overflow button). Fresh element each call.
+// folder, the tab overflow button). Fresh element each call.
 export function makeExerciseBadge({ aggregate = false } = {}) {
   const el = document.createElement("span");
   el.className = "exercise-badge";

@@ -26,6 +26,12 @@ export function createAnswerDisplay(answer, exerciseType, { label = "Your submis
   const header = document.createElement("div");
   header.className = "answer-display-header";
 
+  const labelEl = document.createElement("span");
+  labelEl.className = "answer-display-label";
+  labelEl.textContent = label;
+  header.appendChild(labelEl);
+
+  // Actions sit after the label, pushed flush right (see .answer-display-action-btn).
   headerActions.forEach(({ label: btnLabel, title, onClick }) => {
     const btn = document.createElement("button");
     btn.className = "answer-display-action-btn";
@@ -34,11 +40,6 @@ export function createAnswerDisplay(answer, exerciseType, { label = "Your submis
     btn.addEventListener("click", onClick);
     header.appendChild(btn);
   });
-
-  const labelEl = document.createElement("span");
-  labelEl.className = "answer-display-label";
-  labelEl.textContent = label;
-  header.appendChild(labelEl);
 
   const content = document.createElement("div");
   content.className = "answer-display-content";
@@ -309,7 +310,7 @@ export function computeAnonLabels(responses) {
 }
 
 // Renders a single student response element. `onAddAsVariant`, when supplied for a code
-// exercise, adds a "⇤" header button that promotes this response into a new Version Block
+// exercise, adds a "⇥" header button that promotes this response into a new Version Block
 // variant -- see InstructorActivitiesPanel's `addResponseAsVariant` option.
 function renderResponseEl(response, ex, anonLabels, onAddAsVariant) {
   let { student_identifier, StudentSession, answer } = response;
@@ -321,7 +322,7 @@ function renderResponseEl(response, ex, anonLabels, onAddAsVariant) {
   let headerActions = [];
   if (onAddAsVariant && ex.type === "CODE_VARIANT" && !isAnchorDeleted(ex)) {
     headerActions.push({
-      label: "⇤",
+      label: "⇥",
       title: "Add to code editor as a new variant",
       onClick: async (e) => {
         const btn = e.currentTarget;
@@ -329,7 +330,7 @@ function renderResponseEl(response, ex, anonLabels, onAddAsVariant) {
         await onAddAsVariant(ex, trimAnswer(answer), displayName);
         btn.textContent = "✓";
         setTimeout(() => {
-          btn.textContent = "⇤";
+          btn.textContent = "⇥";
           btn.disabled = false;
         }, 1500);
       },
@@ -901,18 +902,8 @@ export class InstructorActivitiesPanel {
       this._showView("list");
       this._completePopover.close();
     };
-    // The "x" close button (present in all 3 views) fully closes the sidebar -- same ordering
-    // as onPollBack (reset view before closing the popover) so notifyCompletePopoverClosed's own
-    // guard short-circuits instead of double-firing _showView.
-    const onClose = () => {
-      this._closeHistoricalView?.();
-      const wasPoll = !this.pollEl.hidden;
-      this._showView("list");
-      if (wasPoll) this._completePopover.close();
-      this.closePanel();
-    };
-
-    document.querySelector("#activities-list-close").addEventListener("click", onClose);
+    // The detail views' "x" close button fully closes the sidebar (onHidden then resets it).
+    const onClose = () => this.closePanel();
 
     // Same branching as clicking the exercise in the list: a deleted anchor has no live code to
     // scroll to, so fall back to the historical view.
@@ -994,12 +985,15 @@ export class InstructorActivitiesPanel {
     });
   }
 
-  // Opens the sidebar directly to the activities list -- e.g. from the topbar's "activities
-  // list" button. Deliberately doesn't touch any popover; list navigation and popover lifecycle
-  // stay decoupled, same as everywhere else in this class.
-  openToList() {
-    this.openPanel();
+  // Called once the sidebar has been hidden (by the activity bar or a close button): leaves the
+  // historical tab and resets to the list. Resets the view before closing the popover, same
+  // ordering as onPollBack, so notifyCompletePopoverClosed's own guard short-circuits instead of
+  // double-firing _showView.
+  onHidden() {
+    this._closeHistoricalView?.();
+    const wasPoll = !this.pollEl.hidden;
     this._showView("list");
+    if (wasPoll) this._completePopover.close();
   }
 
   // Opens the popover/sidebar to a specific exercise regardless of active/finished state --
@@ -1022,7 +1016,6 @@ export class InstructorActivitiesPanel {
     this.listEl.hidden = name !== "list";
     this.pollEl.hidden = name !== "poll";
     this.codeExerciseEl.hidden = name !== "code-exercise";
-    this.activitiesPanelEl.classList.toggle("has-content", true);
     this._syncPollHighlight();
   }
 

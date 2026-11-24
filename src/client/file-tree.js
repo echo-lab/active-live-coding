@@ -1,32 +1,6 @@
 import { pathBasename, pathDirname, validateFilePath } from "../shared-constants.js";
 import { GlowTracker, makeExerciseBadge, makeInstructorBadge } from "./instructor-awareness-config.js";
 
-const COLLAPSED_STORAGE_KEY = "file_tree_collapsed";
-const WIDTH_STORAGE_KEY = "file_tree_width";
-export const DEFAULT_TREE_WIDTH = 190;
-export const MIN_TREE_WIDTH = 140;
-export const MAX_TREE_WIDTH = 360;
-
-function readPref(key) {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writePref(key, value) {
-  try {
-    localStorage.setItem(key, String(value));
-  } catch {
-    // Storage unavailable (e.g. private mode) -- just don't remember it.
-  }
-}
-
-function clampTreeWidth(width) {
-  return Math.round(Math.min(MAX_TREE_WIDTH, Math.max(MIN_TREE_WIDTH, width)));
-}
-
 // MARK: FileTreeView
 // Renders a LectureFileSystem as a collapsible tree in the left-hand panel. DOM only: every action
 // is handed back to the controller through callbacks. With `editable` (instructor), the panel also
@@ -39,8 +13,12 @@ function clampTreeWidth(width) {
 //     (a promise of) an error message, which keeps the inline input open and shows it
 //   onDelete(path, isDirectory)
 export class FileTreeView {
-  constructor({ panelEl, fs, editable = false, onOpenFile, onCreateFile, onCreateDir, onRename, onDelete }) {
+  // standInEl: shown in place of the rows while the tree is hidden (see setHidden) -- e.g. the
+  // activity bar's Files button.
+  constructor({ panelEl, fs, editable = false, standInEl = null, onOpenFile, onCreateFile, onCreateDir, onRename, onDelete }) {
     this.panelEl = panelEl;
+    this.standInEl = standInEl;
+    this.hidden = false;
     this.fs = fs;
     this.editable = editable;
     this.callbacks = { onOpenFile, onCreateFile, onCreateDir, onRename, onDelete };
@@ -59,11 +37,6 @@ export class FileTreeView {
 
     const header = document.createElement("div");
     header.className = "file-tree-header";
-
-    this.toggleBtn = document.createElement("button");
-    this.toggleBtn.className = "file-tree-toggle";
-    this.toggleBtn.addEventListener("click", () => this.setCollapsed(!this.panelEl.classList.contains("collapsed")));
-    header.append(this.toggleBtn);
 
     const title = document.createElement("span");
     title.className = "file-tree-title";
@@ -94,8 +67,6 @@ export class FileTreeView {
       });
     }
 
-    this._setUpResizer();
-    this.setCollapsed(readPref(COLLAPSED_STORAGE_KEY) === "true", { remember: false });
     fs.addEventListener("changed", () => this.render());
     this.render();
   }
@@ -113,55 +84,11 @@ export class FileTreeView {
     return btn;
   }
 
-  setCollapsed(collapsed, { remember = true } = {}) {
-    this.panelEl.classList.toggle("collapsed", collapsed);
-    this.toggleBtn.textContent = collapsed ? "»" : "«";
-    this.toggleBtn.title = collapsed ? "Show files" : "Hide files";
-    if (remember) writePref(COLLAPSED_STORAGE_KEY, collapsed);
-    this._applyMarks(); // the toggle button stands in for the rows while collapsed
-  }
-
-  // The expanded panel's width, in px (clamped to [MIN_TREE_WIDTH, MAX_TREE_WIDTH]).
-  setWidth(width, { remember = true } = {}) {
-    const clamped = clampTreeWidth(width);
-    this.panelEl.style.setProperty("--file-tree-width", `${clamped}px`);
-    if (remember) writePref(WIDTH_STORAGE_KEY, clamped);
-  }
-
-  // A drag handle on the panel's right edge. Double-click resets the default width.
-  _setUpResizer() {
-    const saved = Number(readPref(WIDTH_STORAGE_KEY));
-    this.setWidth(saved > 0 ? saved : DEFAULT_TREE_WIDTH, { remember: false });
-
-    const handle = document.createElement("div");
-    handle.className = "file-tree-resizer";
-    handle.title = "Drag to resize (double-click to reset)";
-    this.panelEl.append(handle);
-
-    let startX = 0;
-    let startWidth = 0;
-    const onMove = (e) => this.setWidth(startWidth + (e.clientX - startX), { remember: false });
-    const onUp = (e) => {
-      handle.releasePointerCapture(e.pointerId);
-      handle.removeEventListener("pointermove", onMove);
-      handle.removeEventListener("pointerup", onUp);
-      handle.removeEventListener("pointercancel", onUp);
-      document.body.classList.remove("file-tree-resizing");
-      this.setWidth(this.panelEl.getBoundingClientRect().width);
-    };
-    handle.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || this.panelEl.classList.contains("collapsed")) return;
-      e.preventDefault();
-      startX = e.clientX;
-      startWidth = this.panelEl.getBoundingClientRect().width;
-      handle.setPointerCapture(e.pointerId);
-      handle.addEventListener("pointermove", onMove);
-      handle.addEventListener("pointerup", onUp);
-      handle.addEventListener("pointercancel", onUp);
-      // Keeps the resize cursor (and suppresses text selection) while dragging over other elements.
-      document.body.classList.add("file-tree-resizing");
-    });
-    handle.addEventListener("dblclick", () => this.setWidth(DEFAULT_TREE_WIDTH));
+  // While hidden (another side panel is showing, or none), the stand-in element carries the
+  // tree's marks.
+  setHidden(hidden) {
+    this.hidden = hidden;
+    this._applyMarks();
   }
 
   setActiveFile(id) {
@@ -227,10 +154,10 @@ export class FileTreeView {
   }
 
   // The row standing in for a file: its own row, or the nearest folder row above it if it's inside
-  // a collapsed folder, or the panel's toggle button if the whole tree is collapsed.
+  // a collapsed folder, or the stand-in element while the whole tree is hidden.
   _visibleRowFor(id) {
     if (id == null) return null;
-    if (this.panelEl.classList.contains("collapsed")) return this.toggleBtn;
+    if (this.hidden) return this.standInEl;
     const row = this.bodyEl.querySelector(`.file-tree-row[data-file-id="${id}"]`);
     if (row) return row;
     const file = this.fs.getFile(id);
@@ -248,12 +175,17 @@ export class FileTreeView {
   // Re-applies the exercise badges, then the instructor's tint + badge (so the person comes last),
   // then any glow -- each on the row standing in for its file.
   _applyMarks() {
-    for (const el of this.panelEl.querySelectorAll(".instructor-here")) el.classList.remove("instructor-here");
-    for (const el of this.panelEl.querySelectorAll(".instructor-badge, .exercise-badge")) el.remove();
+    for (const root of [this.panelEl, this.standInEl]) {
+      if (!root) continue;
+      root.classList.remove("instructor-here");
+      for (const el of root.querySelectorAll(".instructor-here")) el.classList.remove("instructor-here");
+      for (const el of root.querySelectorAll(".instructor-badge, .exercise-badge")) el.remove();
+    }
     const exerciseRows = new Set();
     for (const id of this.exerciseFileIds) {
       const row = this._visibleRowFor(id);
-      if (row) exerciseRows.add(row);
+      // The Activities button's count already flags live exercises -- no badge on the stand-in.
+      if (row && row !== this.standInEl) exerciseRows.add(row);
     }
     for (const row of exerciseRows) row.append(makeExerciseBadge({ aggregate: !row.classList.contains("is-file") }));
     const el = this._visibleRowFor(this.instructorFileId);
@@ -375,7 +307,6 @@ export class FileTreeView {
   // Shows an inline name input at the top of folder `dir` ("" = top level) for a new file/folder.
   startCreate(dir, isDirectory) {
     if (this.locked) return;
-    this.setCollapsed(false);
     if (dir) {
       // Expand the target folder (and its ancestors) so the input is visible.
       for (let d = dir; d; d = pathDirname(d)) this.collapsedDirs.delete(d);

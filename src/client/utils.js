@@ -6,6 +6,24 @@ export const POST_JSON_REQUEST = { method: "POST", headers: JSON_HEADERS };
 export const PATCH_JSON_REQUEST = { method: "PATCH", headers: JSON_HEADERS };
 export const PUT_JSON_REQUEST = { method: "PUT", headers: JSON_HEADERS };
 
+// localStorage get/set for UI preferences, tolerating storage being unavailable (e.g. private
+// mode) -- then nothing is remembered.
+export function readPref(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function writePref(key, value) {
+  try {
+    localStorage.setItem(key, String(value));
+  } catch {
+    // Storage unavailable -- just don't remember it.
+  }
+}
+
 export function getEmail() {
   if (ANONYMOUS_STUDENT_MODE) return null;
   let email = localStorage.getItem("user_email");
