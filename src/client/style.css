@@ -28,6 +28,12 @@
   --live: #d97706;
   --live-bg: #fef3c7;
   --live-text: #92400e;
+  /* Status: done (also the "students connected" dot) */
+  --done: #2e7d32;
+  --done-bg: #e7f4e8;
+  /* Destructive actions (e.g. End session) */
+  --danger: #c62828;
+  --danger-bg: #fdecea;
 }
 
 a {
@@ -502,141 +508,6 @@ pre {
   cursor: pointer;
 }
 
-.settings-menu-wrapper {
-  position: relative;
-  display: inline-flex;
-}
-
-.settings-menu-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid #ccc;
-  border-radius: 8px;
-  background: white;
-  color: #555;
-  cursor: pointer;
-}
-
-.settings-menu-btn:hover {
-  border-color: #646cff;
-  color: #646cff;
-}
-
-.settings-dropdown {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 10000;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 180px;
-  background: white;
-  border-radius: 12px;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
-  padding: 8px;
-  box-sizing: border-box;
-}
-
-.settings-dropdown-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  width: 100%;
-  box-sizing: border-box;
-  text-align: left;
-  background: none;
-  border: none !important;
-  border-radius: 6px;
-  padding: 8px 10px;
-  margin: 0 !important;
-  font-size: 13px;
-  color: #333;
-  cursor: pointer;
-}
-
-.settings-dropdown-item:hover {
-  background: #f0f0ff;
-  color: #646cff;
-}
-
-.settings-dropdown-item:disabled {
-  color: #bbb;
-  cursor: not-allowed;
-}
-
-.settings-dropdown-item:disabled:hover {
-  background: none;
-  color: #bbb;
-}
-
-.python-version-select {
-  font-size: 13px;
-  padding: 2px 4px;
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  background: white;
-  color: #333;
-  cursor: pointer;
-}
-
-.python-version-select:disabled {
-  color: #bbb;
-  cursor: not-allowed;
-}
-
-.review-link-icon {
-  flex-shrink: 0;
-}
-
-.toggle-switch {
-  position: relative;
-  display: inline-block;
-  flex-shrink: 0;
-  width: 34px;
-  height: 20px;
-}
-
-.toggle-switch input {
-  position: absolute;
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.toggle-slider {
-  position: absolute;
-  inset: 0;
-  background-color: #ccc;
-  border-radius: 999px;
-  transition: background-color 0.15s ease;
-}
-
-.toggle-slider::before {
-  content: "";
-  position: absolute;
-  width: 16px;
-  height: 16px;
-  left: 2px;
-  top: 2px;
-  background-color: white;
-  border-radius: 50%;
-  transition: transform 0.15s ease;
-}
-
-.toggle-switch input:checked + .toggle-slider {
-  background-color: #646cff;
-}
-
-.toggle-switch input:checked + .toggle-slider::before {
-  transform: translateX(14px);
-}
-
 .info-icon {
   display: inline-flex;
   align-items: center;
@@ -756,6 +627,34 @@ pre {
   align-items: center;
   gap: 10px;
   font-size: small;
+}
+
+/* Instructor: "N students connected" (STUDENT_COUNT from the server). */
+.student-count-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background-color: white;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.student-count-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--done);
+}
+
+.student-count-chip.is-empty {
+  color: var(--text-muted);
+}
+
+.student-count-chip.is-empty .student-count-dot {
+  display: none;
 }
 
 #change-email {

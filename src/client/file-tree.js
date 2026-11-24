@@ -36,10 +36,10 @@ export class FileTreeView {
     panelEl.innerHTML = "";
 
     const header = document.createElement("div");
-    header.className = "file-tree-header";
+    header.className = "side-panel-header";
 
     const title = document.createElement("span");
-    title.className = "file-tree-title";
+    title.className = "side-panel-title";
     title.textContent = "Files";
     header.append(title);
 

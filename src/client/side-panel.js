@@ -5,19 +5,23 @@ import { readPref, writePref } from "./utils.js";
 export const PANEL_WIDTHS = {
   files: { default: 220, min: 160, max: 360, storageKey: "side_panel_width_files" },
   activities: { default: 380, min: 260, max: 640, storageKey: "side_panel_width_activities" },
+  settings: { default: 260, min: 220, max: 400, storageKey: "side_panel_width_settings" },
 };
 
 // MARK: SidePanel
 // The VS Code-style activity bar on the left of #workspace-row and the side slot next to it. Each
 // bar button (`data-panel="<name>"`) selects one panel to show in the slot; clicking the selected
 // button hides the slot. Owns the buttons' pressed state, which panel is visible, and the slot's
-// (drag-resizable) width. The last selection is remembered under `storageKey`.
+// (drag-resizable) width. The last selection is remembered under `storageKey`, except for
+// `transientPanels` (e.g. Settings): opening one isn't remembered, so a reload restores the panel
+// that was open before it.
 //
 // Events:
 //   "change" {detail: {current, previous}} -- `current` is a panel name or null (slot hidden).
 export class SidePanel extends EventTarget {
-  constructor({ barEl, slotEl, panels, storageKey, defaultPanel = "files" }) {
+  constructor({ barEl, slotEl, panels, storageKey, defaultPanel = "files", transientPanels = [] }) {
     super();
+    this.transientPanels = new Set(transientPanels);
     this.slotEl = slotEl;
     this.panels = panels; // name -> element
     this.storageKey = storageKey;
@@ -34,7 +38,8 @@ export class SidePanel extends EventTarget {
     this._setUpResizer();
 
     const saved = readPref(storageKey);
-    const initial = saved === "none" ? null : saved in panels ? saved : defaultPanel;
+    const initial =
+      saved === "none" ? null : saved in panels && !this.transientPanels.has(saved) ? saved : defaultPanel;
     this._apply(initial, { remember: false });
   }
 
@@ -83,7 +88,7 @@ export class SidePanel extends EventTarget {
     this.slotEl.hidden = name == null;
     if (name != null) this._setWidth(this._savedWidth(name), { remember: false });
 
-    if (remember) writePref(this.storageKey, name ?? "none");
+    if (remember && !this.transientPanels.has(name)) writePref(this.storageKey, name ?? "none");
     if (previous !== undefined) this.dispatchEvent(new CustomEvent("change", { detail: { current: name, previous } }));
   }
 

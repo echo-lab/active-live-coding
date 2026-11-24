@@ -38,7 +38,7 @@ export const INSTRUCTOR_AWARENESS = {
   flashFadeMs: 600,
 };
 
-// Student preference (gear menu) for when they're following and the instructor's cursor is
+// Student preference (Settings panel) for when they're following and the instructor's cursor is
 // scrolled out of view:
 //   "cues":   show the off-screen edge bars, as when not following (default)
 //   "scroll": scroll the editor so the instructor stays in view (e.g. for projecting a student

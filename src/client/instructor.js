@@ -11,7 +11,6 @@ import {
   initEventLogging,
   makeConsoleResizable,
   recordEvent,
-  setupDropdownMenu,
 } from "./shared-interactions.js";
 import { EVENT_TYPES, SOCKET_MESSAGE_TYPE, PYTHON_VERSIONS, DEFAULT_PYTHON_VERSION } from "../shared-constants.js";
 import { LectureFileSystem } from "./file-system.js";
@@ -55,15 +54,16 @@ setupSimulateResponsesCheckbox("#simulate-responses-checkbox");
 setupGroupResponsesCheckbox();
 
 makeConsoleResizable(codeOutputsContainer, consoleResizer);
-setupDropdownMenu(document.querySelector("#settings-menu-btn"), document.querySelector("#settings-menu"));
 const sidePanel = new SidePanel({
   barEl: document.querySelector("#activity-bar"),
   slotEl: document.querySelector("#side-panel"),
   panels: {
     files: document.querySelector("#file-tree-panel"),
     activities: document.querySelector("#activities-container"),
+    settings: document.querySelector("#settings-panel"),
   },
   storageKey: "side_panel_instructor",
+  transientPanels: ["settings"],
 });
 
 const userId = getUserID();
@@ -156,6 +156,18 @@ function initialize({
   endButton.disabled = false;
   sessionDetails.textContent = `Session: ${sessionNumber}`;
 
+  // MARK: Connected students
+  // The server sends the number of distinct students in the lecture (excluding this instructor)
+  // whenever someone joins or leaves, and once right after this socket joins.
+  const studentCountEl = document.querySelector("#student-count");
+  socket.on(SOCKET_MESSAGE_TYPE.STUDENT_COUNT, ({ sessionId, count }) => {
+    if (Number(sessionId) !== sessionNumber) return;
+    studentCountEl.hidden = false;
+    studentCountEl.classList.toggle("is-empty", count === 0);
+    studentCountEl.querySelector(".student-count-text").textContent =
+      count === 0 ? "No students connected" : `${count} ${count === 1 ? "student" : "students"} connected`;
+  });
+
   // Joins the lecture room and keeps this socket in it across reconnects (see utils.js).
   joinLectureRoom(socket, sessionNumber);
 
@@ -247,7 +259,7 @@ function initialize({
   let consoleOutput = new Console(outputCodeContainer);
 
   // MARK: Python version
-  // Gear-menu select. The choice is saved on the lecture and broadcast to every client in it
+  // Settings-panel select. The choice is saved on the lecture and broadcast to every client in it
   // (students and any other instructor tab) via PYTHON_VERSION_CHANGED.
   const pythonVersionSelect = document.querySelector("#python-version-select");
   for (const version of Object.keys(PYTHON_VERSIONS)) {

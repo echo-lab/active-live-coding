@@ -1137,6 +1137,48 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGUSR2"]) {
   process.on(signal, onSignal);
 }
 
+// MARK: Student presence
+// How many distinct students are in a lecture room, for the instructor's "N students connected"
+// chip. Kept only in memory: it's derived from socket.io's own room membership each time. A
+// socket's identity is its handshake auth.userId (so one student's duplicate tabs count once),
+// falling back to the socket id for clients that don't send one (e.g. load-test sockets).
+function socketUserId(socket) {
+  const userId = socket.handshake.auth?.userId;
+  return typeof userId === "string" ? userId : null;
+}
+
+function countStudents(lectureId, instructorId) {
+  const students = new Set();
+  for (const socketId of io.sockets.adapter.rooms.get(lectureRoom(lectureId)) ?? []) {
+    const socket = io.sockets.sockets.get(socketId);
+    if (!socket) continue;
+    const identity = socketUserId(socket) ?? socket.id;
+    if (identity !== instructorId) students.add(identity);
+  }
+  return students.size;
+}
+
+// Coalesces a burst of joins/leaves (lecture start, everyone reloading) into one message per
+// lecture. The count is computed when it's sent, so it reflects the room at that moment.
+const STUDENT_COUNT_DEBOUNCE_MS = 200;
+const pendingStudentCounts = new Map(); // lectureId -> timeout
+function scheduleStudentCount(lectureId) {
+  if (pendingStudentCounts.has(lectureId)) return;
+  pendingStudentCounts.set(
+    lectureId,
+    setTimeout(() => {
+      pendingStudentCounts.delete(lectureId);
+      lectureInstructorId(lectureId).then((instructorId) => {
+        if (instructorId == null) return; // no such lecture
+        io.to(instructorRoom(lectureId)).emit(SOCKET_MESSAGE_TYPE.STUDENT_COUNT, {
+          sessionId: lectureId,
+          count: countStudents(lectureId, instructorId),
+        });
+      });
+    }, STUDENT_COUNT_DEBOUNCE_MS),
+  );
+}
+
 // All lecture-scoped broadcasts are sent only to sockets that have joined this room (lectureRoom,
 // from doc-store.js), so concurrent lectures on the same server don't see each other's traffic.
 
@@ -1194,13 +1236,27 @@ io.on("connection", async (socket) => {
   };
 
   // Everyone joins the lecture room; the lecture's instructor also joins its instructor room.
+  // Every join or leave updates the instructor's connected-student count (Student presence).
+  const joinedLectureIds = new Set();
   socket.on(SOCKET_MESSAGE_TYPE.JOIN_SESSION, (sessionId) => {
     socket.join(lectureRoom(sessionId));
     const lectureId = Number(sessionId);
-    if (!authUserId || !Number.isInteger(lectureId)) return;
+    if (!Number.isInteger(lectureId)) return;
+    joinedLectureIds.add(lectureId);
+    scheduleStudentCount(lectureId);
+    if (!authUserId) return;
     lectureInstructorId(lectureId).then((instructorId) => {
-      if (instructorId === authUserId) socket.join(instructorRoom(lectureId));
+      if (instructorId !== authUserId) return;
+      socket.join(instructorRoom(lectureId));
+      socket.emit(SOCKET_MESSAGE_TYPE.STUDENT_COUNT, {
+        sessionId: lectureId,
+        count: countStudents(lectureId, instructorId),
+      });
     });
+  });
+  // By "disconnect", socket.io has already taken this socket out of its rooms.
+  socket.on("disconnect", () => {
+    for (const lectureId of joinedLectureIds) scheduleStudentCount(lectureId);
   });
 
   relay(SOCKET_MESSAGE_TYPE.INSTRUCTOR_CURSOR);

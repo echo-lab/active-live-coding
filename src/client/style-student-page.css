@@ -108,8 +108,8 @@
   background-color: #f5f5f9;
 }
 
-/* "Follow instructor": shown while the student has stopped following the instructor's tabs.
-   Box metrics match #session-name-display so the two chips line up in the topbar. */
+/* "Follow instructor" (top right): shown while the student has stopped following the
+   instructor's tabs. */
 .follow-instructor-btn {
   display: inline-block;
   margin: 0;
@@ -165,9 +165,10 @@
 }
 
 /* The instructor's file. */
-.file-tree-row.instructor-here,
-.code-tab.file-tab.instructor-here,
-.file-tabs-overflow-btn.instructor-here {
+/* .code-tab.file-tab.instructor-here, */
+/* .file-tabs-overflow-btn.instructor-here */
+.file-tree-row.instructor-here
+ {
   background-color: var(--instructor-tint);
 }
 

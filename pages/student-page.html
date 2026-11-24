@@ -13,32 +13,13 @@
         <div class="topbar-left">
           <span class="app-logo">AD LIB</span>
           <span id="session-name-display"></span>
+        </div>
+        <div class="topbar-right">
           <button id="follow-instructor-btn" class="follow-instructor-btn" hidden title="Jump back to the file and variants the instructor is showing, and keep following along">
             Follow instructor
           </button>
-        </div>
-        <div class="topbar-right">
           <span id="student-email"></span>
           <a href="#" id="change-email" hidden>(change)</a>
-          <div class="settings-menu-wrapper">
-            <button id="settings-menu-btn" class="settings-menu-btn" aria-haspopup="true" aria-expanded="false" aria-label="Settings">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3"></circle>
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-              </svg>
-            </button>
-            <div id="settings-menu" class="settings-dropdown" hidden>
-              <label class="settings-dropdown-item" title="While following the instructor, scroll automatically so their cursor stays on screen (useful for projecting this view). Off: show a marker pointing to them instead.">
-                Keep instructor in view
-                <span class="toggle-switch">
-                  <input type="checkbox" id="auto-scroll-checkbox">
-                  <span class="toggle-slider"></span>
-                </span>
-              </label>
-              <a href="#" id="review-consent" class="settings-dropdown-item">Consent form</a>
-              <a href="#" id="review-survey" class="settings-dropdown-item">Survey</a>
-            </div>
-          </div>
         </div>
       </div>
       <div id="workspace-row">
@@ -50,6 +31,9 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
           <span class="activity-bar-badge" title="Live exercises" hidden></span>
         </button>
+        <button class="activity-bar-btn activity-bar-btn--bottom" data-panel="settings" aria-pressed="false" title="Settings" aria-label="Settings">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
       </nav>
       <aside id="side-panel" class="side-panel">
         <div id="file-tree-panel"></div>
@@ -60,6 +44,22 @@
             </div>
             <div id="student-activities-list-items"></div>
             <div id="student-activities-placeholder">No activities yet</div>
+          </div>
+        </div>
+        <div id="settings-panel" class="settings-panel" hidden>
+          <div class="side-panel-header"><span class="side-panel-title">Settings</span></div>
+          <div class="settings-group">
+            <label class="settings-row" title="While following the instructor, scroll automatically so their cursor stays on screen (useful for projecting this view). Off: show a marker pointing to them instead.">
+              Keep instructor in view
+              <span class="toggle-switch">
+                <input type="checkbox" id="auto-scroll-checkbox">
+                <span class="toggle-slider"></span>
+              </span>
+            </label>
+          </div>
+          <div class="settings-group">
+            <a href="#" id="review-consent" class="settings-row">Consent form</a>
+            <a href="#" id="review-survey" class="settings-row">Survey</a>
           </div>
         </div>
       </aside>

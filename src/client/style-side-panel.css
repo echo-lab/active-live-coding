@@ -81,6 +81,11 @@
   box-sizing: border-box;
 }
 
+/* Settings sits at the bottom of the bar, apart from the panels above it. */
+.activity-bar-btn--bottom {
+  margin-top: auto;
+}
+
 /* Student page: while the file tree is hidden, the Files button carries the instructor's badge
    (FileTreeView's stand-in). */
 .activity-bar-btn .instructor-badge {
@@ -136,14 +141,10 @@ body.side-panel-resizing {
   user-select: none;
 }
 
-/* MARK: File tree */
+/* MARK: Panel header
+   The title row at the top of each panel ("Files", "Settings"). */
 
-.file-tree-panel {
-  display: flex;
-  flex-direction: column;
-}
-
-.file-tree-header {
+.side-panel-header {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -155,10 +156,17 @@ body.side-panel-resizing {
   flex: 0 0 auto;
 }
 
-.file-tree-title {
+.side-panel-title {
   flex: 1;
   font-weight: 600;
   color: var(--text);
+}
+
+/* MARK: File tree */
+
+.file-tree-panel {
+  display: flex;
+  flex-direction: column;
 }
 
 .file-tree-actions {
@@ -190,4 +198,136 @@ body.side-panel-resizing {
   flex-direction: column;
   overflow: hidden;
   background-color: white;
+}
+
+/* MARK: Settings panel */
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+}
+
+.settings-group + .settings-group {
+  border-top: solid 1px var(--border);
+}
+
+/* One full-width row: a label on the left, its control (toggle, select, icon) on the right. Used
+   for <label>, <button> and <a> alike. */
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+  text-align: left;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.settings-row:hover {
+  background-color: var(--surface-hover);
+  color: var(--text);
+}
+
+.settings-row:disabled {
+  color: var(--text-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.settings-row:disabled:hover {
+  background: none;
+}
+
+.settings-group--danger .settings-row {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.settings-group--danger .settings-row:not(:disabled):hover {
+  background-color: var(--danger-bg);
+}
+
+.python-version-select {
+  font: inherit;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: white;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.python-version-select:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.review-link-icon {
+  flex-shrink: 0;
+}
+
+/* On/off switch around a visually hidden checkbox. */
+.toggle-switch {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 34px;
+  height: 20px;
+}
+
+.toggle-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.toggle-slider {
+  position: absolute;
+  inset: 0;
+  background-color: #ccc;
+  border-radius: 999px;
+  transition: background-color 0.15s ease;
+}
+
+.toggle-slider::before {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  left: 2px;
+  top: 2px;
+  background-color: white;
+  border-radius: 50%;
+  transition: transform 0.15s ease;
+}
+
+.toggle-switch input:checked + .toggle-slider {
+  background-color: var(--brand);
+}
+
+.toggle-switch input:checked + .toggle-slider::before {
+  transform: translateX(14px);
+}
+
+.toggle-switch input:focus-visible + .toggle-slider {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }

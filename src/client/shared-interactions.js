@@ -640,35 +640,3 @@ export function setupJoinLectureModalV2({ url, buildBody, onSuccess, initialSess
     try_connecting();
   }
 }
-
-/**
- * Wires a topbar icon button (e.g. the gear/settings icon) to toggle a dropdown menu open and
- * closed, closing on an outside click or Escape. Used for both the instructor's (review link,
- * end session) and student's (consent form, survey) settings menus.
- */
-export function setupDropdownMenu(triggerBtn, menuEl) {
-  function close() {
-    menuEl.hidden = true;
-    triggerBtn.setAttribute("aria-expanded", "false");
-  }
-
-  function open() {
-    menuEl.hidden = false;
-    triggerBtn.setAttribute("aria-expanded", "true");
-  }
-
-  triggerBtn.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    menuEl.hidden ? open() : close();
-  });
-
-  document.addEventListener("click", (ev) => {
-    if (!menuEl.hidden && !menuEl.contains(ev.target) && ev.target !== triggerBtn) close();
-  });
-
-  document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && !menuEl.hidden) close();
-  });
-
-  return { open, close };
-}

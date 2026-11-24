@@ -171,6 +171,10 @@ export const SOCKET_MESSAGE_TYPE = Object.freeze({
   INSTRUCTOR_VIEW_STATE: "INSTRUCTOR_VIEW_STATE",
   // Server -> lecture room, after the instructor picks a new Python version: {sessionId, pythonVersion}.
   PYTHON_VERSION_CHANGED: "PYTHON_VERSION_CHANGED",
+  // Server -> instructorRoom: {sessionId, count} -- distinct students (by handshake userId, so
+  // duplicate tabs count once; the lecture's instructor excluded) currently in the lecture room.
+  // Sent when a socket joins or leaves, and to an instructor socket right after it joins.
+  STUDENT_COUNT: "STUDENT_COUNT",
 });
 
 // MARK: Python versions

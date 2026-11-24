@@ -479,7 +479,7 @@ export class InstructorWorkspace extends Workspace {
 // {detail: {outOfView}} -- outOfView: the edit is in a file or variant the student isn't viewing);
 // and in their file, edge bars point at them when they're scrolled out of view. While following,
 // what happens when the instructor is scrolled out of view is the student's choice
-// (followOffscreenMode, gear menu): "cues" shows the same edge bars; "scroll" scrolls the editor to
+// (followOffscreenMode, Settings panel): "cues" shows the same edge bars; "scroll" scrolls the editor to
 // keep the instructor in view.
 export class StudentWorkspace extends Workspace {
   constructor({ socket = null, mode = "live", instructorView = null, onOpenPollMarker, makeVersionBlockWidget = null, ...rest }) {

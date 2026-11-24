@@ -15,7 +15,6 @@ import {
   setUpChangeEmail,
   setUpConsentModal,
   setUpSurveyModal,
-  setupDropdownMenu,
   setupJoinLectureModalV2,
 } from "./shared-interactions.js";
 import { SOCKET_MESSAGE_TYPE } from "../shared-constants.js";
@@ -37,7 +36,6 @@ const codeOutputsEl = document.querySelector("#all-code-outputs");
 const codeOutputsContainer = document.querySelector("#output-container");
 const consoleResizer = document.querySelector("#resize-console");
 makeConsoleResizable(codeOutputsContainer, consoleResizer);
-setupDropdownMenu(document.querySelector("#settings-menu-btn"), document.querySelector("#settings-menu"));
 
 const sidePanel = new SidePanel({
   barEl: document.querySelector("#activity-bar"),
@@ -45,8 +43,10 @@ const sidePanel = new SidePanel({
   panels: {
     files: document.querySelector("#file-tree-panel"),
     activities: document.querySelector("#activities-container"),
+    settings: document.querySelector("#settings-panel"),
   },
   storageKey: "side_panel_student",
+  transientPanels: ["settings"],
 });
 // Leaving the activities list also leaves any historical view opened from it.
 sidePanel.addEventListener("change", ({ detail: { previous } }) => {
@@ -83,7 +83,10 @@ const historicalController = createHistoricalViewController({
   studentId: userId,
 });
 
-const socket = io();
+// The handshake's userId lets the server count distinct connected students for the instructor
+// (duplicate tabs count once). It grants nothing: instructor messages are only accepted from the
+// lecture's instructor_id (asInstructor in main.js).
+const socket = io({ auth: { userId } });
 
 //////////////////////////////////////////////////////
 // OKAY: wait until a session starts to initialize
@@ -158,7 +161,7 @@ async function initialize({
     workspace.setFollowing(true);
   });
 
-  // Gear menu: while following, auto-scroll to the instructor instead of showing off-screen cues.
+  // Settings panel: while following, auto-scroll to the instructor instead of showing off-screen cues.
   const autoScrollCheckbox = document.querySelector("#auto-scroll-checkbox");
   autoScrollCheckbox.checked = workspace.followOffscreenMode === "scroll";
   autoScrollCheckbox.addEventListener("change", () => {

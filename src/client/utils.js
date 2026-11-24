@@ -236,7 +236,7 @@ export function setupSimulateResponsesCheckbox(cls) {
 }
 
 // MARK: AI response grouping
-// Instructor preference (gear menu) for whether finished POLL / CODE_VARIANT exercises get their
+// Instructor preference (Settings panel) for whether finished POLL / CODE_VARIANT exercises get their
 // responses grouped by an LLM. Unset (null) until the instructor either flips the toggle or answers
 // the first-use dialog; the toggle shows ON while unset.
 const GROUP_RESPONSES_KEY = "group_responses";
