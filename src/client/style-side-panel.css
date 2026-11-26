@@ -1,34 +1,19 @@
-/* The left-hand activity bar and the side slot next to it (side-panel.js), plus the panels shown
-   in the slot: the file tree (file-tree.js), the activities panel (activities-panel.js: list and
-   detail views) and the settings panel.
+/* The file tree's column on the left of #workspace-row (file-tree-sidebar.js, file-tree.js), the
+   activities panel on the right (activities-panel.js: list and detail views), and the settings
+   dropdown in the topbar.
    Shared by the instructor, student and review pages. Colors come from the tokens on :root in
-   style.css. */
+   style.css. The grid that places the activities panel is in style.css ("Multi-file workspace"). */
 
-/* MARK: Activity bar */
+/* MARK: Topbar buttons */
 
-.activity-bar {
-  /* 8px either side of the 36px buttons (Figma ActivityBar); the selected button's indicator
-     sits in the left-hand gap, flush with the bar's edge. */
-  --activity-bar-gutter: 8px;
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px var(--activity-bar-gutter);
-  border: solid 1px var(--border);
-  border-right: none; /* the side panel's or editor's left border separates them */
-  border-radius: 5px 0 0 15px;
-  background-color: var(--surface-chrome);
-  box-sizing: border-box;
-}
-
-.activity-bar-btn {
+/* Shows/hides the file tree (FileTreeSidebar). */
+.file-tree-toggle-btn {
   position: relative;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: none;
   border-radius: 8px;
@@ -37,91 +22,79 @@
   cursor: pointer;
 }
 
-/* Keyboard focus keeps the browser's ring; a mouse click shouldn't leave one behind. */
-.activity-bar-btn:focus:not(:focus-visible) {
-  outline: none;
-}
-
-.activity-bar-btn:not(.selected):hover {
+.file-tree-toggle-btn:hover {
   color: var(--text);
   background-color: var(--surface-hover);
 }
 
-.activity-bar-btn.selected {
-  color: var(--brand);
-  background-color: var(--brand-tint);
+.file-tree-toggle-btn:focus:not(:focus-visible) {
+  outline: none;
 }
 
-.activity-bar-btn.selected::before {
-  content: "";
+/* While the tree is hidden, the toggle is FileTreeView's stand-in: it carries the instructor's
+   badge (student page) and the exercise badge. */
+.file-tree-toggle-btn .instructor-badge {
   position: absolute;
-  left: calc(-1 * var(--activity-bar-gutter));
-  top: 8px;
-  width: 3px;
-  height: 20px;
-  border-radius: 2px;
-  background-color: var(--brand);
+  bottom: 0;
+  right: 0;
 }
 
-/* Count of live exercises on the Activities button. */
-.activity-bar-badge {
-  position: absolute;
-  top: 1px;
-  left: 21px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background-color: var(--live);
-  color: white;
-  font-family: system-ui, sans-serif;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 16px;
-  text-align: center;
-  box-sizing: border-box;
-}
+/* MARK: File tree column */
 
-/* Settings sits at the bottom of the bar, apart from the panels above it. */
-.activity-bar-btn--bottom {
-  margin-top: auto;
-}
-
-/* Student page: while the file tree is hidden, the Files button carries the instructor's badge
-   (FileTreeView's stand-in). */
-.activity-bar-btn .instructor-badge {
-  position: absolute;
-  bottom: 3px;
-  right: 3px;
-}
-
-/* MARK: Side panel */
-
-.side-panel {
+.file-tree-sidebar {
   position: relative;
   display: flex;
   flex-direction: column;
-  /* --side-panel-width is set (and clamped per panel) by SidePanel. */
-  flex: 0 0 var(--side-panel-width, 220px);
-  width: var(--side-panel-width, 220px);
+  /* --file-tree-width is set (and clamped) by FileTreeSidebar. */
+  flex: 0 0 var(--file-tree-width, 220px);
+  width: var(--file-tree-width, 220px);
   min-width: 0;
-  /* Contribute no height of its own: the row's height comes from the editor column, and the slot
-     stretches to match it -- long panel contents scroll inside rather than growing the page. */
+  margin-right: 6px;
+  /* Contribute no height of its own: the row's height comes from the editor column, and the
+     column stretches to match it -- a long tree scrolls inside rather than growing the page. */
   contain: size;
   border: solid 1px var(--border);
-  border-right: none; /* the editor's left border separates them */
+  border-radius: 5px 0 0 15px;
   background-color: var(--surface-panel);
   font-size: 13px;
   overflow: hidden;
   box-sizing: border-box;
 }
 
-.side-panel > :not(.side-panel-resizer) {
+.file-tree-sidebar > .file-tree-panel {
   flex: 1 1 auto;
   min-height: 0;
+  /* Keep the tree at full width while the column slides open/closed, so it's clipped rather than
+     re-wrapped as the column narrows. */
+  min-width: calc(var(--file-tree-width, 220px) - 2px);
 }
 
-.side-panel-resizer {
+/* Show/hide slide (FileTreeSidebar._animate). The transition only applies while .animating is set,
+   so drag-resizing and the initial page load stay instant. Same timing as the activities panel. */
+.file-tree-sidebar.collapsed {
+  flex-basis: 0;
+  width: 0;
+  margin-right: 0;
+  border-width: 0;
+  opacity: 0;
+}
+
+.file-tree-sidebar.animating {
+  transition:
+    flex-basis 220ms ease-in-out,
+    width 220ms ease-in-out,
+    margin-right 220ms ease-in-out,
+    border-width 220ms ease-in-out,
+    opacity 220ms ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-tree-sidebar.animating {
+    transition: none;
+  }
+}
+
+.file-tree-resizer {
   position: absolute;
   top: 0;
   right: 0;
@@ -132,18 +105,18 @@
   touch-action: none;
 }
 
-.side-panel-resizer:hover,
-body.side-panel-resizing .side-panel-resizer {
+.file-tree-resizer:hover,
+body.file-tree-resizing .file-tree-resizer {
   background-color: var(--brand-resize);
 }
 
-body.side-panel-resizing {
+body.file-tree-resizing {
   cursor: col-resize;
   user-select: none;
 }
 
 /* MARK: Panel header
-   The title row at the top of each panel ("Files", "Activities", "Settings"); the activity detail's
+   The title row at the top of each panel ("Files", "Activities"); the activity detail's
    breadcrumb reuses it. */
 
 .side-panel-header {
@@ -161,6 +134,26 @@ body.side-panel-resizing {
 .side-panel-title {
   flex: 1;
   font-weight: 600;
+  color: var(--text);
+}
+
+/* The activities panel's × (list header and detail breadcrumb). */
+.side-panel-close {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.side-panel-close:hover {
+  background-color: var(--surface-hover);
   color: var(--text);
 }
 
@@ -198,8 +191,9 @@ body.side-panel-resizing {
 #activities-container {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
   background-color: var(--surface-panel);
+  font-size: 13px;
+  overflow: hidden;
 }
 
 /* Each view (the list, or one activity's detail) fills the panel: a fixed header, then a body
@@ -594,28 +588,63 @@ body.side-panel-resizing {
   box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }
 
-/* MARK: Settings panel */
+/* MARK: Settings dropdown
+   The gear in the topbar (setupDropdownMenu in shared-interactions.js). */
 
-.settings-panel {
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
+.settings-menu-wrapper {
+  position: relative;
+  display: inline-flex;
 }
 
-.settings-group {
+.settings-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.settings-menu-btn:hover,
+.settings-menu-btn[aria-expanded="true"] {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.settings-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  min-width: 240px;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 4px 24px rgb(0 0 0 / 15%);
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.settings-dropdown-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 8px;
 }
 
-.settings-group + .settings-group {
+.settings-dropdown-group + .settings-dropdown-group {
   border-top: solid 1px var(--border);
 }
 
 /* One full-width row: a label on the left, its control (toggle, select, icon) on the right. Used
    for <label>, <button> and <a> alike. */
-.settings-row {
+.settings-dropdown-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -630,31 +659,33 @@ body.side-panel-resizing {
   font: inherit;
   font-weight: 400;
   text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
   box-sizing: border-box;
   cursor: pointer;
 }
 
-.settings-row:hover {
+.settings-dropdown-item:hover {
   background-color: var(--surface-hover);
   color: var(--text);
 }
 
-.settings-row:disabled {
+.settings-dropdown-item:disabled {
   color: var(--text-muted);
   opacity: 0.6;
   cursor: not-allowed;
 }
 
-.settings-row:disabled:hover {
+.settings-dropdown-item:disabled:hover {
   background: none;
 }
 
-.settings-group--danger .settings-row {
+.settings-dropdown-group--danger .settings-dropdown-item {
   color: var(--danger);
   font-weight: 500;
 }
 
-.settings-group--danger .settings-row:not(:disabled):hover {
+.settings-dropdown-group--danger .settings-dropdown-item:not(:disabled):hover {
   background-color: var(--danger-bg);
 }
 

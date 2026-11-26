@@ -14,7 +14,7 @@ import { GlowTracker, makeExerciseBadge, makeInstructorBadge } from "./instructo
 //   onDelete(path, isDirectory)
 export class FileTreeView {
   // standInEl: shown in place of the rows while the tree is hidden (see setHidden) -- e.g. the
-  // activity bar's Files button.
+  // topbar's file tree toggle.
   constructor({ panelEl, fs, editable = false, standInEl = null, onOpenFile, onCreateFile, onCreateDir, onRename, onDelete }) {
     this.panelEl = panelEl;
     this.standInEl = standInEl;
@@ -84,8 +84,7 @@ export class FileTreeView {
     return btn;
   }
 
-  // While hidden (another side panel is showing, or none), the stand-in element carries the
-  // tree's marks.
+  // While hidden (toggled off in the topbar), the stand-in element carries the tree's marks.
   setHidden(hidden) {
     this.hidden = hidden;
     this._applyMarks();

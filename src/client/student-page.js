@@ -10,11 +10,13 @@ import { PythonCodeRunner } from "./code-runner.js";
 import {
   Console,
   initEventLogging,
+  makeActivitiesPanelResizable,
   makeConsoleResizable,
   RunInteractions,
   setUpChangeEmail,
   setUpConsentModal,
   setUpSurveyModal,
+  setupDropdownMenu,
   setupJoinLectureModalV2,
 } from "./shared-interactions.js";
 import { SOCKET_MESSAGE_TYPE } from "../shared-constants.js";
@@ -26,7 +28,7 @@ import { StudentActivePollPopover } from "./poll-active-popover.js";
 import { StudentPollCompletePopover } from "./poll-complete-popover.js";
 import { PollPopoverCoordinator } from "./poll-popover-coordinator.js";
 import { createHistoricalViewController } from "./historical-view-controller.js";
-import { SidePanel, bindLiveExerciseBadge } from "./side-panel.js";
+import { FileTreeSidebar, bindLiveExerciseBadge } from "./file-tree-sidebar.js";
 import { INSTRUCTOR_AWARENESS, GlowTracker } from "./instructor-awareness-config.js";
 
 const codeContainersHost = document.querySelector("#code-containers");
@@ -37,20 +39,26 @@ const codeOutputsContainer = document.querySelector("#output-container");
 const consoleResizer = document.querySelector("#resize-console");
 makeConsoleResizable(codeOutputsContainer, consoleResizer);
 
-const sidePanel = new SidePanel({
-  barEl: document.querySelector("#activity-bar"),
-  slotEl: document.querySelector("#side-panel"),
-  panels: {
-    files: document.querySelector("#file-tree-panel"),
-    activities: document.querySelector("#activities-container"),
-    settings: document.querySelector("#settings-panel"),
-  },
-  storageKey: "side_panel_student",
-  transientPanels: ["settings"],
+setupDropdownMenu(document.querySelector("#settings-menu-btn"), document.querySelector("#settings-menu"));
+const fileTreeSidebar = new FileTreeSidebar({
+  sidebarEl: document.querySelector("#file-tree-sidebar"),
+  toggleBtn: document.querySelector("#file-tree-toggle"),
 });
-// Leaving the activities list also leaves any historical view opened from it.
-sidePanel.addEventListener("change", ({ detail: { previous } }) => {
-  if (previous === "activities") historicalController.returnToLive();
+const { openPanel: openActivitiesPanel, closePanel: closeActivitiesPanel } = makeActivitiesPanelResizable(
+  document.querySelector(".parent-container"),
+  document.querySelector("#resize-activities"),
+  document.querySelector("#activities-container"),
+  document.querySelector("#open-activities-panel"),
+  /*gutterWidth=*/ 5,
+  /*minCodeWidth=*/ 400,
+  /*minActivitiesWidth=*/ 300,
+  /*initiallyCollapsed=*/ true,
+);
+document.querySelector("#open-activities-panel").addEventListener("click", openActivitiesPanel);
+// Closing the activities list also leaves any historical view opened from it.
+document.querySelector("#student-activities-list-close").addEventListener("click", () => {
+  historicalController.returnToLive();
+  closeActivitiesPanel();
 });
 
 // Handle the email stuff.
@@ -126,7 +134,7 @@ async function initialize({
     containersHostEl: codeContainersHost,
     tabsEl: fileTabsEl,
     treePanelEl: document.querySelector("#file-tree-panel"),
-    treeStandInEl: sidePanel.button("files"),
+    treeStandInEl: document.querySelector("#file-tree-toggle"),
     sessionNumber,
     activitiesManager,
     versionBlocks,
@@ -134,9 +142,9 @@ async function initialize({
     socket,
     onOpenPollMarker: (exerciseId) => activitiesPanel?.showExerciseById(exerciseId),
   });
-  workspace.tree.setHidden(sidePanel.current !== "files");
-  sidePanel.addEventListener("change", ({ detail: { current } }) => workspace.tree.setHidden(current !== "files"));
-  bindLiveExerciseBadge(sidePanel, activitiesManager);
+  workspace.tree.setHidden(!fileTreeSidebar.visible);
+  fileTreeSidebar.addEventListener("change", ({ detail: { visible } }) => workspace.tree.setHidden(!visible));
+  bindLiveExerciseBadge(document.querySelector("#open-activities-panel .activities-badge"), activitiesManager);
   // Opening a file tab leaves the historical view.
   workspace.addEventListener("viewchange", ({ detail: { source } }) => {
     if (source === "user") historicalController.returnToLive();

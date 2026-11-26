@@ -3,8 +3,8 @@
 #student-page-interface.review-page #workspace-row > .parent-container {
   grid-template-rows: [toolbar] 40px [code] auto;
   grid-template-areas:
-    "code-tabs"
-    "code-display";
+    "code-tabs gutter activities-display"
+    "code-display gutter activities-display";
 }
 
 .review-mode-label {

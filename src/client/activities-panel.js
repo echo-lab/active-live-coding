@@ -234,9 +234,10 @@ export function listOrder(exercises, isLive = (ex) => ex.end_ts == null) {
   return [...newestFirst.filter(isLive), ...newestFirst.filter((ex) => !isLive(ex))];
 }
 
-// The detail view's breadcrumb header: "‹ Activities / <title>", then "i / N" and prev/next.
-// `position` ({index, total}) and onPrev/onNext are optional (no navigation without them).
-export function buildDetailHeader(ex, { onBack, position = null, onPrev = null, onNext = null }) {
+// The detail view's breadcrumb header: "‹ Activities / <title>", then "i / N" and prev/next, then
+// an optional × (onClose). `position` ({index, total}) and onPrev/onNext are optional (no
+// navigation without them).
+export function buildDetailHeader(ex, { onBack, position = null, onPrev = null, onNext = null, onClose = null }) {
   const header = el("div", "side-panel-header activity-breadcrumb");
 
   const back = el("button", "breadcrumb-back");
@@ -264,6 +265,14 @@ export function buildDetailHeader(ex, { onBack, position = null, onPrev = null, 
       if (handler) btn.addEventListener("click", () => handler());
       header.append(btn);
     }
+  }
+  if (onClose) {
+    const close = el("button", "side-panel-close", "×");
+    close.type = "button";
+    close.title = "Close";
+    close.setAttribute("aria-label", "Close activities");
+    close.addEventListener("click", () => onClose());
+    header.append(close);
   }
   return header;
 }
@@ -502,7 +511,7 @@ export function computeAnonLabels(responses) {
 }
 
 // Renders a single student response element. `onAddAsVariant`, when supplied for a code
-// exercise, adds a "⇥" header button that promotes this response into a new Version Block
+// exercise, adds a "⇤" header button that promotes this response into a new Version Block
 // variant -- see InstructorActivitiesPanel's `addResponseAsVariant` option.
 function renderResponseEl(response, ex, anonLabels, onAddAsVariant) {
   let { student_identifier, StudentSession, answer } = response;
@@ -514,7 +523,7 @@ function renderResponseEl(response, ex, anonLabels, onAddAsVariant) {
   let headerActions = [];
   if (onAddAsVariant && ex.type === "CODE_VARIANT" && !isAnchorDeleted(ex)) {
     headerActions.push({
-      label: "⇥",
+      label: "⇤",
       title: "Add to code editor as a new variant",
       onClick: async (e) => {
         const btn = e.currentTarget;
@@ -522,7 +531,7 @@ function renderResponseEl(response, ex, anonLabels, onAddAsVariant) {
         await onAddAsVariant(ex, trimAnswer(answer), displayName);
         btn.textContent = "✓";
         setTimeout(() => {
-          btn.textContent = "⇥";
+          btn.textContent = "⇤";
           btn.disabled = false;
         }, 1500);
       },
@@ -917,7 +926,7 @@ export function computeMcqCounts(choices, responses) {
 
 // A free-response poll's or code exercise's answers, grouped when groups exist, with a
 // "Grouped · N | All M" toggle between the groups and a flat list. `onAddAsVariant` (code
-// exercises) adds the ⇥ button to each answer.
+// exercises) adds the ⇤ button to each answer.
 class ResponsesWidget {
   constructor({ viewEl, buildChrome, onAddAsVariant = null }) {
     this._viewEl = viewEl;
@@ -1008,6 +1017,8 @@ export class InstructorActivitiesPanel {
   constructor(manager, {
     activitiesPanelEl,
     openPanel,
+    closePanel,
+    isPanelOpen,
     onPollPanelOpenChange,
     activePopover,
     completePopover,
@@ -1024,6 +1035,8 @@ export class InstructorActivitiesPanel {
     this.manager = manager;
     this.activitiesPanelEl = activitiesPanelEl;
     this.openPanel = openPanel;
+    this._closePanel = closePanel;
+    this._isPanelOpen = isPanelOpen;
     this.onPollPanelOpenChange = onPollPanelOpenChange;
     this._activePopover = activePopover;
     this._completePopover = completePopover;
@@ -1056,6 +1069,7 @@ export class InstructorActivitiesPanel {
     this.pollWidget = new ResponsesWidget({ viewEl: this.views.poll, buildChrome });
     this.codeWidget = new ResponsesWidget({ viewEl: this.views["code-exercise"], buildChrome, onAddAsVariant: addResponseAsVariant });
     this.mcqWidget = new McqResultsWidget({ viewEl: this.views.mcq, buildChrome });
+    document.querySelector("#activities-list-close").addEventListener("click", () => this.close());
 
     this.#subscribeToManager();
 
@@ -1070,7 +1084,7 @@ export class InstructorActivitiesPanel {
       if (isPollType(exercise)) this._openActivePopover(exercise);
     });
 
-    // Finishing is a "show me the results" moment: switch the side slot to the detail.
+    // Finishing is a "show me the results" moment: open the panel to the detail.
     this.manager.addEventListener("exerciseFinished", ({ detail: { exercise } }) => {
       this._renderList();
       if (isPollType(exercise)) {
@@ -1121,9 +1135,10 @@ export class InstructorActivitiesPanel {
     if (ex) this._refreshDetailMeta(ex);
   }
 
-  // Called once the sidebar has been hidden (by the activity bar): same as the breadcrumb's back.
-  onHidden() {
+  // The × in the list and detail headers: back to the list (see _backToList), then collapse the panel.
+  close() {
     this._backToList();
+    this._closePanel();
   }
 
   // Back to the list: leaves the historical tab, and closes a finished poll's popover along with
@@ -1136,14 +1151,14 @@ export class InstructorActivitiesPanel {
     if (wasPollDetail) this._completePopover.close();
   }
 
-  // From the code editor (an exercise's gutter marker): opens its popover. The side slot only
+  // From the code editor (an exercise's gutter marker): opens its popover. The panel only
   // changes if Activities is already showing: a finished exercise's detail replaces the list or
   // detail, and a live poll replaces another exercise's detail (but not the list). A gutter
   // marker only exists for a live anchor, so this always means switching to something live --
   // close the historical tab if it's showing.
   openExercise(ex) {
     this._closeHistoricalView?.();
-    const panelVisible = !this.activitiesPanelEl.hidden;
+    const panelVisible = this._isPanelOpen();
     if (ex.end_ts == null) {
       this._openActivePopover(ex);
       if (panelVisible && this._view !== "list") this.showDetail(ex);
@@ -1171,7 +1186,7 @@ export class InstructorActivitiesPanel {
     this.showDetail(ex);
   }
 
-  // Shows an exercise's detail in the panel (switching the side slot to Activities): a code
+  // Shows an exercise's detail in the panel (opening the panel): a code
   // exercise's submissions, a finished poll's answers or MCQ results, or -- for a live poll, whose
   // answers are in its popover -- just the summary card and a note.
   showDetail(ex, { loading = false } = {}) {
@@ -1238,7 +1253,7 @@ export class InstructorActivitiesPanel {
 
   // Scrolls the anchored code into view, then opens the stage-3 review popover -- skipped when
   // the anchor's gone, since the historical tab already shows its own copy of this popover.
-  // `showPanel` also shows its detail in the sidebar (switching the side slot to Activities).
+  // `showPanel` also shows its detail in the sidebar (opening the panel).
   _openFinished(ex, { loading = false, showPanel = false } = {}) {
     if (!isAnchorDeleted(ex)) {
       this._scrollToExercise?.(ex);
@@ -1311,6 +1326,7 @@ export class InstructorActivitiesPanel {
       position: index >= 0 ? { index, total: list.length } : null,
       onPrev: () => this._step(ex, -1),
       onNext: () => this._step(ex, 1),
+      onClose: () => this.close(),
     });
   }
 

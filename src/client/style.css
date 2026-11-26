@@ -186,8 +186,9 @@ span.sep {
   width: 100%;
   height: 100%;
   border: solid 1px lightgrey;
-  /* Left corners square: the activity bar / side panel sits flush against the left edge. */
-  border-radius: 0 15px 0 0;
+  /* Only the outer top-left corner; the top-right one rounds while the activities panel is
+     collapsed (see "Activities panel column" below). */
+  border-radius: 5px 0 0 0;
   box-sizing: border-box;
   background-color: #eef0fc
 }
@@ -312,7 +313,7 @@ span.sep {
   grid-area: code-output;
   overflow-y: auto;
   border: solid 1px lightgrey;
-  border-radius: 0 0 15px 0; /* square bottom-left: see #code-tabs */
+  border-radius: 0 0 0 15px; /* only the outer bottom-left corner: see #code-tabs */
   height: 200px;
 }
 
@@ -2095,8 +2096,9 @@ td {
 }
 
 /* MARK: Multi-file workspace
-   #workspace-row: the activity bar, the side panel (style-side-panel.css), then the editor and
-   output in .parent-container's grid. */
+   #workspace-row: the file tree's column (style-side-panel.css), then .parent-container's grid:
+   the editor and output, a drag gutter, and the activities panel. makeActivitiesPanelResizable
+   (shared-interactions.js) rewrites the grid's columns as exactly these three tracks. */
 
 #workspace-row {
   display: flex;
@@ -2106,18 +2108,113 @@ td {
 
 #app #workspace-row > .parent-container {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  /* Collapsed activities panel; makeActivitiesPanelResizable sets the columns inline. */
+  grid-template-columns: minmax(0, 1fr) 0px 0px;
   grid-template-rows: [toolbar] 40px [code] auto [resizer] 36px [console] 200px;
   grid-template-areas:
-    "code-tabs"
-    "code-display"
-    "resizer"
-    "code-output";
+    "code-tabs gutter activities-display"
+    "code-display gutter activities-display"
+    "resizer gutter activities-display"
+    "code-output gutter activities-display";
   flex: 1 1 auto;
   width: auto;
   min-width: 0;
   height: 90vh;
   position: relative;
+}
+
+/* --- Activities panel column --- */
+
+.parent-container > #activities-container {
+  grid-area: activities-display;
+  /* Contribute no height of its own to the grid's rows: long contents scroll inside. */
+  contain: size;
+  border: solid 1px var(--border);
+  border-radius: 0 15px 15px 0; /* only the outer right corners */
+}
+
+/* While the activities panel is collapsed, the editor's right edge is the layout's outer edge,
+   so round its right corners too. */
+.parent-container.collapsed #code-tabs {
+  border-radius: 5px 15px 0 0;
+}
+
+.parent-container.collapsed #output-container {
+  border-radius: 0 0 15px 15px;
+}
+
+/* Vertical gutter / resizer bar */
+#resize-activities {
+  grid-area: gutter;
+  background-color: var(--surface-chrome);
+  border-top: solid 1px var(--border);
+  border-bottom: solid 1px var(--border);
+  cursor: col-resize;
+  user-select: none;
+  z-index: 10;
+}
+
+#resize-activities:hover {
+  background-color: var(--surface-hover);
+}
+
+#resize-activities.is-dragging {
+  background-color: rgb(192, 189, 206);
+}
+
+/* Hides the gutter bar while the panel is collapsed (its column is 0px but the borders would
+   still show). */
+#resize-activities.collapsed {
+  background-color: transparent;
+  border: none;
+}
+
+/* Slide-in/out transition for opening/closing the activities panel. Kept behind a JS-toggled
+   class so gutter dragging and the initial collapsed page load stay instant -- only programmatic
+   open/close animates. */
+.parent-container.panel-animating {
+  transition: grid-template-columns 220ms ease-in-out;
+}
+
+#activities-container.panel-animating {
+  transition: opacity 220ms ease-in-out;
+}
+
+/* "« Activities" at the right end of #code-tabs, hidden while the panel is open. */
+#open-activities-panel {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 14px 0 8px;
+  padding: 0;
+  background: none;
+  border: none;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-size: 13px;
+  color: var(--brand);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#open-activities-panel:hover {
+  color: var(--brand-hover);
+  text-decoration: underline;
+}
+
+/* Count of live exercises. */
+.activities-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background-color: var(--live);
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 /* --- File tree --- */

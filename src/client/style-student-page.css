@@ -202,7 +202,7 @@
 
 .file-tree-row.instructor-activity,
 .file-tabs-overflow-btn.instructor-activity,
-.activity-bar-btn.instructor-activity {
+.file-tree-toggle-btn.instructor-activity {
   animation: instructor-flash-row var(--instructor-flash-ms, 600ms) ease-out;
 }
 
@@ -315,7 +315,7 @@
 @media (prefers-reduced-motion: reduce) {
   .file-tree-row.instructor-activity,
   .file-tabs-overflow-btn.instructor-activity,
-  .activity-bar-btn.instructor-activity,
+  .file-tree-toggle-btn.instructor-activity,
   .code-tab.file-tab.instructor-activity {
     animation: none;
     background-color: var(--instructor-glow);

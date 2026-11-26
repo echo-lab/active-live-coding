@@ -11,6 +11,9 @@
     <div id="app">
       <div class="topbar">
         <div class="topbar-left">
+          <button id="file-tree-toggle" class="file-tree-toggle-btn" aria-pressed="true" aria-label="Toggle file tree" title="Toggle file tree">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+          </button>
           <span>
             <span id="session-name-display"></span>
           </span>
@@ -24,23 +27,8 @@
       </div>
       <div id="review-error" hidden></div>
       <div id="workspace-row">
-      <nav id="activity-bar" class="activity-bar" aria-label="Side panels">
-        <button class="activity-bar-btn" data-panel="files" aria-pressed="false" title="Files" aria-label="Files">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"/></svg>
-        </button>
-        <button class="activity-bar-btn" data-panel="activities" aria-pressed="false" title="Activities" aria-label="Activities">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
-          <span class="activity-bar-badge" title="Live exercises" hidden></span>
-        </button>
-      </nav>
-      <aside id="side-panel" class="side-panel">
+      <aside id="file-tree-sidebar" class="file-tree-sidebar">
         <div id="file-tree-panel"></div>
-        <div id="activities-container">
-          <div id="student-activities-list" class="activity-view">
-            <div class="side-panel-header"><span class="side-panel-title">Activities</span></div>
-            <div id="student-activities-list-items" class="activity-view-body"></div>
-          </div>
-        </div>
       </aside>
       <div class="parent-container" id="review-parent-container">
         <div id="code-tabs">
@@ -51,6 +39,7 @@
               <button class="historical-code-tab-close" aria-label="Close">×</button>
             </div>
           </div>
+          <button id="open-activities-panel" title="Show activities">« Activities</button>
         </div>
         <div id="code-containers"></div>
         <div id="historical-code-container" class="code-container historical-code-container" hidden>
@@ -59,6 +48,13 @@
             <button id="return-to-live-btn">Back to lecture</button>
           </div>
           <div class="historical-editor-mount"></div>
+        </div>
+        <div id="resize-activities"></div>
+        <div id="activities-container">
+          <div id="student-activities-list" class="activity-view">
+            <div class="side-panel-header"><span class="side-panel-title">Activities</span><button id="student-activities-list-close" class="side-panel-close" aria-label="Close activities" title="Close">×</button></div>
+            <div id="student-activities-list-items" class="activity-view-body"></div>
+          </div>
         </div>
       </div>
       </div>

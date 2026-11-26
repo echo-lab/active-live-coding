@@ -46,8 +46,8 @@
   min-height: 0;
 }
 
-/* This page has no activity bar or side slot (style-side-panel.css): the tree just sits at a
-   fixed width beside the code. */
+/* Unlike the other pages, the tree has no toggle or drag handle here: it just sits at a fixed
+   width beside the code. */
 #replay-main > .file-tree-panel {
   flex: 0 0 200px;
   border: solid 1px var(--border);
@@ -79,7 +79,7 @@
 /* #activities-container/#activities-list/#activities-poll/#activities-code-exercise reuse the
    exact ids the instructor page uses, so their look comes from style.css and
    style-side-panel.css -- this just sizes the container for this page's plain flex layout, since
-   the other pages put it in the resizable side slot instead. */
+   the other pages put it in .parent-container's resizable grid column instead. */
 #activities-container {
   width: 380px;
   flex-shrink: 0;

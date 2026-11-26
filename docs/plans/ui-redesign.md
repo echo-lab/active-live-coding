@@ -15,6 +15,21 @@ Hand-off plan for implementing parts of the Figma prototypes. Do the work in **t
 | 3. Activities panel contents (list + detail) | **Done** (2026-11-24). See "Change 3: as built" below. |
 | Later CSS cleanup | Not started |
 
+### Partial revert (2026-11-26)
+
+The user kept Change 3 (activities panel contents), the student-count chip and Follow instructor at the top right. The **layout** parts of Changes 1 and 2 were reverted on top of HEAD. Where this document disagrees with the list below, the list is what's built:
+
+- **No activity bar.** `SidePanel` is gone. `side-panel.js` was replaced by `file-tree-sidebar.js`.
+- **File tree:** its own column (`aside#file-tree-sidebar` > `#file-tree-panel`), shown or hidden by `#file-tree-toggle`, a sidebar icon left of the logo in the topbar. `FileTreeSidebar` remembers the visibility (`file_tree_hidden`) and the width (`side_panel_width_files`, 160–360px). While the tree is hidden, the toggle is FileTreeView's stand-in for the instructor badge and glow.
+- **Settings:** the gear dropdown is back at the top right (`#settings-menu-btn`, `#settings-menu`, `setupDropdownMenu`). It keeps Change 2's grouping and labels (`.settings-dropdown-group`, `.settings-dropdown-item`).
+- **Activities panel:** back in `.parent-container`'s grid on the right, using the a7bef4e mechanics:
+  - `makeActivitiesPanelResizable`, which now also returns `isOpen()`;
+  - the `#resize-activities` gutter and the slide/fade animation;
+  - the "« Activities" button at the end of `#code-tabs`, which carries the live-exercise count (`.activities-badge`);
+  - collapsed on every page load.
+  - The list header and the detail breadcrumb have a × (`.side-panel-close`). On the instructor page it calls `InstructorActivitiesPanel.close()`; on student and review it calls `returnToLive()` and then closes.
+- **"Add as variant"** points left again (⇤).
+
 ## Ground rules for the implementing agent
 
 - **Ask the user whenever something is unclear**, including things this plan didn't anticipate. Don't guess on UX decisions.

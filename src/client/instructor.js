@@ -9,8 +9,10 @@ import {
   Console,
   RunInteractions,
   initEventLogging,
+  makeActivitiesPanelResizable,
   makeConsoleResizable,
   recordEvent,
+  setupDropdownMenu,
 } from "./shared-interactions.js";
 import { EVENT_TYPES, SOCKET_MESSAGE_TYPE, PYTHON_VERSIONS, DEFAULT_PYTHON_VERSION } from "../shared-constants.js";
 import { LectureFileSystem } from "./file-system.js";
@@ -23,7 +25,7 @@ import { InstructorActivePollPopover } from "./poll-active-popover.js";
 import { InstructorPollCompletePopover } from "./poll-complete-popover.js";
 import { PollPopoverCoordinator } from "./poll-popover-coordinator.js";
 import { createHistoricalViewController } from "./historical-view-controller.js";
-import { SidePanel, bindLiveExerciseBadge } from "./side-panel.js";
+import { FileTreeSidebar, bindLiveExerciseBadge } from "./file-tree-sidebar.js";
 
 const codeContainersHost = document.querySelector("#code-containers");
 // Assigned once initialize() runs (session start) -- declared up here so the historicalController
@@ -54,17 +56,21 @@ setupSimulateResponsesCheckbox("#simulate-responses-checkbox");
 setupGroupResponsesCheckbox();
 
 makeConsoleResizable(codeOutputsContainer, consoleResizer);
-const sidePanel = new SidePanel({
-  barEl: document.querySelector("#activity-bar"),
-  slotEl: document.querySelector("#side-panel"),
-  panels: {
-    files: document.querySelector("#file-tree-panel"),
-    activities: document.querySelector("#activities-container"),
-    settings: document.querySelector("#settings-panel"),
-  },
-  storageKey: "side_panel_instructor",
-  transientPanels: ["settings"],
+setupDropdownMenu(document.querySelector("#settings-menu-btn"), document.querySelector("#settings-menu"));
+const fileTreeSidebar = new FileTreeSidebar({
+  sidebarEl: document.querySelector("#file-tree-sidebar"),
+  toggleBtn: document.querySelector("#file-tree-toggle"),
 });
+const activitiesPanelHandle = makeActivitiesPanelResizable(
+  document.querySelector(".parent-container"),
+  document.querySelector("#resize-activities"),
+  document.querySelector("#activities-container"),
+  document.querySelector("#open-activities-panel"),
+  /*gutterWidth=*/ 5,
+  /*minCodeWidth=*/ 400,
+  /*minActivitiesWidth=*/ 300,
+  /*initiallyCollapsed=*/ true,
+);
 
 const userId = getUserID();
 
@@ -189,7 +195,7 @@ function initialize({
     containersHostEl: codeContainersHost,
     tabsEl: document.querySelector("#file-tabs"),
     treePanelEl: document.querySelector("#file-tree-panel"),
-    treeStandInEl: sidePanel.button("files"),
+    treeStandInEl: document.querySelector("#file-tree-toggle"),
     sessionNumber,
     activitiesManager,
     versionBlocks,
@@ -381,8 +387,9 @@ function initialize({
 
   activitiesPanel = new InstructorActivitiesPanel(activitiesManager, {
     activitiesPanelEl: document.querySelector("#activities-container"),
-    // Showing a detail (e.g. when an exercise finishes) replaces whatever the side slot shows.
-    openPanel: () => sidePanel.show("activities"),
+    openPanel: activitiesPanelHandle.openPanel,
+    closePanel: activitiesPanelHandle.closePanel,
+    isPanelOpen: activitiesPanelHandle.isOpen,
     studentCount,
     // "main.py:5" in a detail's summary card: the exercise's file and its first line.
     getLocationLabel: (ex) => {
@@ -429,10 +436,8 @@ function initialize({
     },
   });
 
-  workspace.tree.setHidden(sidePanel.current !== "files");
-  sidePanel.addEventListener("change", ({ detail: { current, previous } }) => {
-    workspace.tree.setHidden(current !== "files");
-    if (previous === "activities") activitiesPanel.onHidden();
-  });
-  bindLiveExerciseBadge(sidePanel, activitiesManager);
+  workspace.tree.setHidden(!fileTreeSidebar.visible);
+  fileTreeSidebar.addEventListener("change", ({ detail: { visible } }) => workspace.tree.setHidden(!visible));
+  document.querySelector("#open-activities-panel").addEventListener("click", () => activitiesPanelHandle.openPanel());
+  bindLiveExerciseBadge(document.querySelector("#open-activities-panel .activities-badge"), activitiesManager);
 }
