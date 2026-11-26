@@ -77,14 +77,6 @@ export function activityPreviewText(ex) {
   return ex.instructions ? ex.instructions.slice(0, 60) : "(no instructions)";
 }
 
-// Icon shown to the left of an activity-list row's preview text, indicating its type.
-export function activityIconHtml(ex) {
-  const isPoll = ex.type === "POLL" || ex.type === "POLL_MCQ";
-  return isPoll
-    ? `<span class="activity-item-icon activity-item-icon-poll">?</span>`
-    : `<span class="activity-item-icon activity-item-icon-code">&lt;/&gt;</span>`;
-}
-
 // True when the code an activity was anchored to has since been deleted -- a poll's anchor is
 // always set at creation (poll-create-popover.js) and gets nulled out server-side once the
 // anchored code is entirely deleted (see LectureSession._resolvePollAnchors); a code exercise's
@@ -92,6 +84,216 @@ export function activityIconHtml(ex) {
 export function isAnchorDeleted(ex) {
   const isPoll = ex.type === "POLL" || ex.type === "POLL_MCQ";
   return isPoll ? ex.code_anchor_from == null : ex.VersionBlock?.deleted === true;
+}
+
+// MARK: Activity rows and detail chrome
+// Shared by the instructor, student/review and admin-replay activity panels.
+
+const isPollType = (ex) => ex.type === "POLL" || ex.type === "POLL_MCQ";
+
+// The exercise types the activity panels list.
+export const isListedActivity = (ex) => isPollType(ex) || ex.type === "CODE_VARIANT";
+
+// "poll" (free-response), "mcq" or "code".
+export function activityKind(ex) {
+  if (ex.type === "POLL") return "poll";
+  if (ex.type === "POLL_MCQ") return "mcq";
+  return "code";
+}
+
+const KIND_LABELS = { poll: "Free-response poll", mcq: "Multiple-choice poll", code: "Code exercise" };
+
+// Inline lucide icons (24x24 viewBox, stroke currentColor), same pattern as file-tree.js.
+const svgIcon = (paths, size) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const KIND_ICON_PATHS = {
+  poll: `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>`,
+  mcq: `<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>`,
+  code: `<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>`,
+};
+const CHEVRON_LEFT = `<path d="m15 18-6-6 6-6"/>`;
+const CHEVRON_RIGHT = `<path d="m9 18 6-6-6-6"/>`;
+const TRASH_ICON = `<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5"/></svg>`;
+
+// The type-icon tile at the start of a row: distinct icons for free-response, MCQ and code.
+export function activityIconHtml(ex) {
+  const kind = activityKind(ex);
+  return `<span class="activity-icon activity-icon--${kind}">${svgIcon(KIND_ICON_PATHS[kind], 14)}</span>`;
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+export function plural(n, noun) {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+// "just now", "4 min ago", "2 h ago", "3 d ago".
+export function relativeTime(ts) {
+  const minutes = Math.floor((Date.now() - ts) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return `${Math.floor(hours / 24)} d ago`;
+}
+
+// "m:ss" (or "h:mm:ss" past an hour).
+function formatElapsed(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+// One shared 1s interval drives every ticking "LIVE m:ss" chip on the page (any element with
+// data-live-since). Call after rendering chips: it starts the interval when there are some and
+// clears it once none are left.
+let liveTickerId = null;
+function tickLiveChips() {
+  const chips = document.querySelectorAll("[data-live-since]");
+  chips.forEach((chip) => {
+    chip.textContent = `LIVE ${formatElapsed(Date.now() - Number(chip.dataset.liveSince))}`;
+  });
+  return chips.length > 0;
+}
+export function refreshLiveTicker() {
+  const any = tickLiveChips();
+  if (any && liveTickerId == null) {
+    liveTickerId = setInterval(() => {
+      if (tickLiveChips()) return;
+      clearInterval(liveTickerId);
+      liveTickerId = null;
+    }, 1000);
+  } else if (!any && liveTickerId != null) {
+    clearInterval(liveTickerId);
+    liveTickerId = null;
+  }
+}
+
+// The status pill: "LIVE m:ss" (ticking, unless `tick` is false), "DONE" or "removed".
+// `status` is "live" | "done" | "removed".
+function buildStatusChip(ex, status, { tick = true } = {}) {
+  const chip = el("span", `status-chip status-chip--${status}`);
+  if (status === "live") {
+    chip.textContent = "LIVE";
+    if (tick && ex.start_ts != null) chip.dataset.liveSince = ex.start_ts;
+  } else {
+    chip.textContent = status === "done" ? "DONE" : "removed";
+  }
+  return chip;
+}
+
+// One activity-list row: type tile, title, meta line and (for live/removed rows) a status chip.
+// `live`: whether to treat the exercise as running (the review/replay pages pass false for
+// exercises that were never finished). `tick`: whether its LIVE chip counts up.
+export function buildActivityRow(ex, { meta, live = ex.end_ts == null, tick = true, onClick }) {
+  const removed = isAnchorDeleted(ex);
+  const status = removed ? "removed" : live ? "live" : "done";
+  const row = el("div", `activity-row activity-row--${status}`);
+  row.dataset.exerciseId = ex.id;
+  row.insertAdjacentHTML("beforeend", activityIconHtml(ex));
+
+  const text = el("div", "activity-row-text");
+  text.append(
+    el("div", "activity-row-title" + (ex.type === "CODE_VARIANT" ? " is-code" : ""), activityPreviewText(ex)),
+    el("div", "activity-row-meta", meta),
+  );
+  row.append(text);
+  if (status !== "done") row.append(buildStatusChip(ex, status, { tick }));
+  if (onClick) row.addEventListener("click", onClick);
+  return row;
+}
+
+// Fills `container` with a "LIVE NOW" section (omitted when empty) and an "EARLIER · N" section.
+// `exercises` must already be in list order (see listOrder); `buildRow(ex)` builds each row.
+export function renderSectionedList(container, exercises, buildRow, { isLive = (ex) => ex.end_ts == null, emptyText = "No activities yet" } = {}) {
+  container.replaceChildren();
+  if (exercises.length === 0) {
+    container.append(el("div", "activity-list-empty", emptyText));
+    return;
+  }
+  const live = exercises.filter(isLive);
+  const earlier = exercises.filter((ex) => !isLive(ex));
+  if (live.length) container.append(el("div", "activity-section-label", "Live now"), ...live.map(buildRow));
+  if (earlier.length) {
+    const label = el("div", "activity-section-label", "Earlier");
+    label.append(el("span", "activity-section-count", String(earlier.length)));
+    container.append(label, ...earlier.map(buildRow));
+  }
+}
+
+// List order: live exercises first, then finished ones, each newest first.
+export function listOrder(exercises, isLive = (ex) => ex.end_ts == null) {
+  const newestFirst = [...exercises].reverse();
+  return [...newestFirst.filter(isLive), ...newestFirst.filter((ex) => !isLive(ex))];
+}
+
+// The detail view's breadcrumb header: "‹ Activities / <title>", then "i / N" and prev/next.
+// `position` ({index, total}) and onPrev/onNext are optional (no navigation without them).
+export function buildDetailHeader(ex, { onBack, position = null, onPrev = null, onNext = null }) {
+  const header = el("div", "side-panel-header activity-breadcrumb");
+
+  const back = el("button", "breadcrumb-back");
+  back.type = "button";
+  back.innerHTML = svgIcon(CHEVRON_LEFT, 14);
+  back.append("Activities");
+  back.addEventListener("click", () => onBack());
+
+  const title = el("span", "breadcrumb-title" + (ex.type === "CODE_VARIANT" ? " is-code" : ""), activityPreviewText(ex));
+  title.title = activityPreviewText(ex);
+  header.append(back, el("span", "breadcrumb-sep", "/"), title);
+
+  if (position) {
+    header.append(el("span", "breadcrumb-position", `${position.index + 1} / ${position.total}`));
+    for (const [label, paths, handler, disabled] of [
+      ["Previous activity", CHEVRON_LEFT, onPrev, position.index <= 0],
+      ["Next activity", CHEVRON_RIGHT, onNext, position.index >= position.total - 1],
+    ]) {
+      const btn = el("button", "breadcrumb-nav-btn");
+      btn.type = "button";
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+      btn.innerHTML = svgIcon(paths, 12);
+      btn.disabled = disabled || !handler;
+      if (handler) btn.addEventListener("click", () => handler());
+      header.append(btn);
+    }
+  }
+  return header;
+}
+
+// The card under the breadcrumb: type label + status chip, the full title, a meta line, and an
+// optional "Show in code" button.
+export function buildSummaryCard(ex, { meta, live = ex.end_ts == null, tick = true, onShowInCode = null }) {
+  const removed = isAnchorDeleted(ex);
+  const card = el("div", "summary-card");
+
+  const top = el("div", "summary-card-top");
+  top.append(el("span", "summary-card-type", KIND_LABELS[activityKind(ex)]));
+  top.append(buildStatusChip(ex, removed ? "removed" : live ? "live" : "done", { tick }));
+
+  const isCode = ex.type === "CODE_VARIANT";
+  const fullTitle = isCode ? activityPreviewText(ex) : (ex.instructions || "(no instructions)");
+  const title = el("div", "summary-card-title" + (isCode ? " is-code" : ""), fullTitle);
+
+  const bottom = el("div", "summary-card-bottom");
+  bottom.append(el("span", "summary-card-meta", meta));
+  if (onShowInCode) {
+    const show = el("button", "summary-card-show", "Show in code");
+    show.type = "button";
+    show.title = removed ? "Show the snapshot of this exercise's removed code" : "Switch to this exercise's file and scroll to it";
+    show.addEventListener("click", () => onShowInCode());
+    bottom.append(show);
+  }
+
+  card.append(top, title, bottom);
+  return card;
 }
 
 // MARK: Student Panel
@@ -116,7 +318,8 @@ export class StudentActivitiesPanel {
 
     this.listEl = document.querySelector("#student-activities-list");
     this.listItemsEl = document.querySelector("#student-activities-list-items");
-    this.placeholderEl = document.querySelector("#student-activities-placeholder");
+    // Nothing runs on the review page, even an exercise the instructor never finished.
+    this._isLive = (ex) => !reviewMode && ex.end_ts == null;
 
     this._subscribeToManager();
     this._init();
@@ -216,8 +419,8 @@ export class StudentActivitiesPanel {
   }
 
   _updateSelectedHighlight() {
-    this.listItemsEl.querySelectorAll(".activity-list-item[data-exercise-id]").forEach((el) => {
-      el.classList.toggle("selected", Number(el.dataset.exerciseId) === this._selectedActivityId);
+    this.listItemsEl.querySelectorAll(".activity-row[data-exercise-id]").forEach((row) => {
+      row.classList.toggle("selected", Number(row.dataset.exerciseId) === this._selectedActivityId);
     });
   }
 
@@ -236,62 +439,51 @@ export class StudentActivitiesPanel {
     }
   }
 
-  _renderList() {
-    this.listItemsEl.innerHTML = "";
-    const relevantExercises = this.manager.exercises.filter(
-      (ex) => ex.type === "POLL" || ex.type === "POLL_MCQ" || ex.type === "CODE_VARIANT"
-    );
-    this.placeholderEl.hidden = relevantExercises.length > 0;
-    [...relevantExercises].reverse().forEach((ex) => {
-      const isPoll = ex.type === "POLL" || ex.type === "POLL_MCQ";
-      const isActive = ex.end_ts == null;
-      const item = document.createElement("div");
-      item.className = "activity-list-item";
-      item.classList.toggle("anchor-deleted", isAnchorDeleted(ex));
-      const icon = activityIconHtml(ex);
-      const preview = activityPreviewText(ex);
-      const previewClass = ex.type === "CODE_VARIANT" ? "activity-item-preview is-code" : "activity-item-preview";
-      const badge = isActive ? `<span class="activity-item-badge badge-active">Active</span>` : "";
+  // The student's own status for a row's meta line: `You: "…"`, `You chose B`, `Submitted`, or
+  // `No answer`.
+  _ownStatus(ex) {
+    if (isAnchorDeleted(ex)) return "Removed from code";
+    const myResponse = ex.ExerciseResponses?.find((r) => r.student_id === this.student_id);
+    if (!myResponse) return this._isLive(ex) ? "No answer yet" : "No answer";
+    if (ex.type === "CODE_VARIANT") return "Submitted";
+    if (ex.type === "POLL_MCQ") {
+      const choices = ex.default_answer ? JSON.parse(ex.default_answer) : [];
+      const idx = parseInt(myResponse.answer, 10);
+      return `You chose ${!isNaN(idx) && choices[idx] ? String.fromCharCode(65 + idx) : "?"}`;
+    }
+    const answer = myResponse.answer.trim().replace(/\s+/g, " ");
+    return `You: "${answer.length > 30 ? answer.slice(0, 30) + "…" : answer}"`;
+  }
 
-      if (isPoll) {
-        const myResponse = ex.ExerciseResponses.find((r) => r.student_id === this.student_id);
-        let answerSnippet;
-        if (myResponse) {
-          if (ex.type === "POLL_MCQ" && ex.default_answer) {
-            const choices = JSON.parse(ex.default_answer);
-            const idx = parseInt(myResponse.answer, 10);
-            const letter = !isNaN(idx) && choices[idx] ? String.fromCharCode(65 + idx) : "?";
-            answerSnippet = ` — Choice ${letter}`;
-          } else {
-            answerSnippet = ` — "${myResponse.answer.slice(0, 30)}"`;
-          }
-        } else {
-          answerSnippet = " — no answer";
-        }
-        item.innerHTML = `${icon}<span class="${previewClass}">${preview}</span>${badge}<span class="activity-item-answer">${answerSnippet}</span>`;
-        item.dataset.exerciseId = ex.id;
-        item.classList.toggle("selected", ex.id === this._selectedActivityId);
-        item.addEventListener("click", () => {
-          if (isAnchorDeleted(ex)) {
-            this._openHistoricalView?.(ex);
-          } else if (isActive) {
-            this._openActivePopover(ex);
-          } else {
-            this._openFinished(ex);
-          }
+  _onRowClick(ex) {
+    if (isAnchorDeleted(ex)) {
+      this._openHistoricalView?.(ex);
+    } else if (ex.type === "CODE_VARIANT") {
+      this._scrollToExercise?.(ex);
+    } else if (ex.end_ts == null) {
+      this._openActivePopover(ex);
+    } else {
+      this._openFinished(ex);
+    }
+  }
+
+  _renderList() {
+    const exercises = listOrder(this.manager.exercises.filter(isListedActivity), this._isLive);
+    renderSectionedList(
+      this.listItemsEl,
+      exercises,
+      (ex) => {
+        const row = buildActivityRow(ex, {
+          meta: this._ownStatus(ex),
+          live: this._isLive(ex),
+          onClick: () => this._onRowClick(ex),
         });
-      } else {
-        item.innerHTML = `${icon}<span class="${previewClass}">${preview}</span>${badge}`;
-        item.addEventListener("click", () => {
-          if (isAnchorDeleted(ex)) {
-            this._openHistoricalView?.(ex);
-          } else {
-            this._scrollToExercise?.(ex);
-          }
-        });
-      }
-      this.listItemsEl.appendChild(item);
-    });
+        row.classList.toggle("selected", ex.id === this._selectedActivityId);
+        return row;
+      },
+      { isLive: this._isLive },
+    );
+    refreshLiveTicker();
   }
 }
 
@@ -716,144 +908,106 @@ export function computeMcqCounts(choices, responses) {
   return { counts, total };
 }
 
-// Builds a `.poll-activity-header` with a "back to list" link (left) and a "x" close button
-// (right) -- shared between the poll and code-exercise summary views, which both need identical
-// markup but different back/close behavior (the poll view also closes its linked popover).
-// `onShowInCode` (optional) adds a low-key "Show in code" link that jumps back to the exercise.
-export function buildActivityHeader({ onBack, onClose, onShowInCode }) {
-  const header = document.createElement("div");
-  header.className = "poll-activity-header";
-
-  const backBtn = document.createElement("button");
-  backBtn.className = "poll-back-btn";
-  backBtn.textContent = "← Back to list";
-  backBtn.addEventListener("click", () => onBack());
-  header.appendChild(backBtn);
-
-  if (onShowInCode) {
-    const showBtn = document.createElement("button");
-    showBtn.className = "activity-show-in-code";
-    showBtn.textContent = "Show in code";
-    showBtn.title = "Switch to this exercise's file and scroll to it";
-    showBtn.addEventListener("click", () => onShowInCode());
-    header.appendChild(showBtn);
-  }
-
-  const closeBtn = document.createElement("button");
-  closeBtn.className = "poll-popover-close";
-  closeBtn.textContent = "×";
-  closeBtn.setAttribute("aria-label", "Close");
-  closeBtn.addEventListener("click", () => onClose());
-  header.appendChild(closeBtn);
-
-  return header;
-}
-
-// MARK: PollExerciseWidget
+// MARK: Detail widgets
 //
-// Renders stage 3 (completed/summary) of a FREE-RESPONSE poll's aggregated responses in the
-// sidebar -- the question and (for POLL_MCQ) results now live in InstructorPollCompletePopover
-// instead (see poll-complete-popover.js); this widget is only ever shown for type "POLL".
-class PollExerciseWidget {
-  constructor({ pollEl, onBack, onClose, onShowInCode }) {
-    this.pollEl = pollEl;
-    this._onBack = onBack;
-    this._onClose = onClose;
-    this._onShowInCode = onShowInCode;
+// Each instructor detail view (#activities-poll, #activities-mcq, #activities-code-exercise,
+// #activities-note) is rebuilt by its widget. The panel's buildChrome(viewEl, ex) clears the view,
+// adds the breadcrumb header and summary card, and returns the scrolling body for the widget's
+// own content.
+
+// A free-response poll's or code exercise's answers, grouped when groups exist, with a
+// "Grouped · N | All M" toggle between the groups and a flat list. `onAddAsVariant` (code
+// exercises) adds the ⇥ button to each answer.
+class ResponsesWidget {
+  constructor({ viewEl, buildChrome, onAddAsVariant = null }) {
+    this._viewEl = viewEl;
+    this._buildChrome = buildChrome;
+    this._onAddAsVariant = onAddAsVariant;
+    this._ex = null;
+    this._groups = null;
+    this._showGrouped = true;
+    this._toggleEl = null;
     this._responsesEl = null;
   }
 
-  // MARK: Helpers for building :)
-
-  // Empty the interface and start building the shared elements (e.g., the header)
-  _reset() {
-    this.pollEl.innerHTML = "";
-  }
-
-  _buildHeader(ex) {
-    this.pollEl.appendChild(buildActivityHeader({
-      onBack: this._onBack,
-      onClose: this._onClose,
-      onShowInCode: this._onShowInCode && (() => this._onShowInCode(ex)),
-    }));
-  }
-
   showSummary(ex, { loading = false, groups = undefined } = {}) {
-    this._reset();
-    this._buildHeader(ex);
-
-    this._responsesEl = document.createElement("div");
-    this._responsesEl.className = "responses-list";
-    this.pollEl.appendChild(this._responsesEl);
+    // Re-showing the same exercise keeps the Grouped/All choice; another one starts grouped.
+    if (this._ex?.id !== ex.id) this._showGrouped = true;
+    this._ex = ex;
+    const body = this._buildChrome(this._viewEl, ex);
+    this._toggleEl = el("div", "segmented");
+    this._toggleEl.setAttribute("role", "group");
+    this._toggleEl.setAttribute("aria-label", "Show responses");
+    this._responsesEl = el("div", "responses-list");
+    body.append(this._toggleEl, this._responsesEl);
 
     if (loading) {
-      const loadingEl = document.createElement("div");
-      loadingEl.className = "summary-loading";
-      loadingEl.textContent = "Generating summary…";
-      this._responsesEl.appendChild(loadingEl);
-    } else {
-      const resolvedGroups = groups ?? (ex.summary ? JSON.parse(ex.summary) : null);
-      renderResponsesEl(this._responsesEl, ex, resolvedGroups);
+      this._toggleEl.hidden = true;
+      this._responsesEl.append(el("div", "summary-loading", "Generating summary…"));
+      return;
     }
+    this._groups = groups ?? (ex.summary ? JSON.parse(ex.summary) : null);
+    this._render();
   }
 
+  // The groups for `ex` arrived (null: it isn't grouped). Ignored if another exercise is showing.
   updateResponses(ex, groups) {
-    if (this._responsesEl) {
-      this._responsesEl.innerHTML = "";
-      renderResponsesEl(this._responsesEl, ex, groups);
+    if (this._ex?.id !== ex.id || !this._responsesEl) return;
+    this._groups = groups;
+    this._render();
+  }
+
+  _render() {
+    const ex = this._ex;
+    const hasGroups = Array.isArray(this._groups) && this._groups.length > 0;
+    this._toggleEl.hidden = !hasGroups;
+    if (hasGroups) {
+      this._toggleEl.replaceChildren(
+        this._segment(`Grouped · ${this._groups.length}`, true),
+        this._segment(`All ${ex.ExerciseResponses?.length ?? 0}`, false),
+      );
     }
+    this._responsesEl.replaceChildren();
+    renderResponsesEl(this._responsesEl, ex, hasGroups && this._showGrouped ? this._groups : null, this._onAddAsVariant);
+  }
+
+  _segment(label, grouped) {
+    const btn = el("button", "segmented-btn", label);
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", String(this._showGrouped === grouped));
+    btn.addEventListener("click", () => {
+      if (this._showGrouped === grouped) return;
+      this._showGrouped = grouped;
+      this._render();
+    });
+    return btn;
   }
 }
 
-// MARK: CodeExerciseSummaryWidget
-class CodeExerciseSummaryWidget {
-  constructor({ codeExerciseEl, onBack, onClose, onAddAsVariant, onShowInCode }) {
-    this.codeExerciseEl = codeExerciseEl;
-    this._onBack = onBack;
-    this._onClose = onClose;
-    this._onAddAsVariant = onAddAsVariant;
-    this._onShowInCode = onShowInCode;
-    this._responsesEl = null;
+// A finished MCQ's result bars (the same ones its editor popover shows).
+class McqResultsWidget {
+  constructor({ viewEl, buildChrome }) {
+    this._viewEl = viewEl;
+    this._buildChrome = buildChrome;
   }
 
-  showSummary(ex, { loading = false, groups = undefined } = {}) {
-    this.codeExerciseEl.innerHTML = "";
-
-    this.codeExerciseEl.appendChild(buildActivityHeader({
-      onBack: this._onBack,
-      onClose: this._onClose,
-      onShowInCode: this._onShowInCode && (() => this._onShowInCode(ex)),
-    }));
-
-    this._responsesEl = document.createElement("div");
-    this._responsesEl.className = "responses-list";
-    this.codeExerciseEl.appendChild(this._responsesEl);
-
-    if (loading) {
-      const loadingEl = document.createElement("div");
-      loadingEl.className = "summary-loading";
-      loadingEl.textContent = "Generating summary…";
-      this._responsesEl.appendChild(loadingEl);
-    } else {
-      const resolvedGroups = groups ?? (ex.summary ? JSON.parse(ex.summary) : null);
-      renderResponsesEl(this._responsesEl, ex, resolvedGroups, this._onAddAsVariant);
-    }
-  }
-
-  updateResponses(ex, groups) {
-    if (this._responsesEl) {
-      this._responsesEl.innerHTML = "";
-      renderResponsesEl(this._responsesEl, ex, groups, this._onAddAsVariant);
-    }
+  show(ex) {
+    const body = this._buildChrome(this._viewEl, ex);
+    const choices = ex.default_answer ? JSON.parse(ex.default_answer) : [];
+    const { counts, total } = computeMcqCounts(choices, ex.ExerciseResponses ?? []);
+    PollMcqBuilder.buildResults(body, choices, counts, total);
   }
 }
 
 // MARK: Instructor Panel
+//
+// The list (filter chips, LIVE NOW / EARLIER sections) and one detail view at a time. Clicking a
+// row and stepping to it with prev/next both go through _activate, so they always match. Clicks
+// in the code editor (openExercise) only open the popover, unless this panel is already visible.
 export class InstructorActivitiesPanel {
   constructor(manager, {
     activitiesPanelEl,
     openPanel,
-    closePanel,
     onPollPanelOpenChange,
     activePopover,
     completePopover,
@@ -863,12 +1017,13 @@ export class InstructorActivitiesPanel {
     closeHistoricalView,
     addResponseAsVariant,
     deleteExercise,
+    getLocationLabel = null,
+    studentCount = null,
   }) {
     /** @type {InstructorActivitiesManager} */
     this.manager = manager;
     this.activitiesPanelEl = activitiesPanelEl;
     this.openPanel = openPanel;
-    this.closePanel = closePanel;
     this.onPollPanelOpenChange = onPollPanelOpenChange;
     this._activePopover = activePopover;
     this._completePopover = completePopover;
@@ -877,60 +1032,34 @@ export class InstructorActivitiesPanel {
     this._openHistoricalView = openHistoricalView;
     this._closeHistoricalView = closeHistoricalView;
     this._deleteExercise = deleteExercise;
-    this._currentPollId = null;
-    this._currentSummaryExerciseId = null;
+    this._getLocationLabel = getLocationLabel;
+    this._studentCount = studentCount;
+    this._filter = "all"; // "all" | "polls" | "code" -- in memory only
+    this._view = "list";
+    this._detailId = null; // the exercise the detail view shows (null on the list)
     this._activePopoverId = null;
     this._completePopoverId = null;
     this._selectedActivityId = null;
 
     // DOM refs owned by this panel
-    this.listEl = document.querySelector("#activities-list");
     this.listItemsEl = document.querySelector("#activities-list-items");
-    this.pollEl = document.querySelector("#activities-poll");
-    this.codeExerciseEl = document.querySelector("#activities-code-exercise");
-
-    // Back/close from the sidebar always leaves the historical tab behind too.
-    const onBack = () => {
-      this._closeHistoricalView?.();
-      this._showView("list");
-    };
-    // The poll summary's back also needs to close the linked complete popover -- hide the
-    // sidebar first so the popover's own onClose (notifyCompletePopoverClosed) sees the sidebar
-    // already hidden and doesn't redundantly re-trigger _showView.
-    const onPollBack = () => {
-      this._closeHistoricalView?.();
-      this._showView("list");
-      this._completePopover.close();
-    };
-    // The detail views' "x" close button fully closes the sidebar (onHidden then resets it).
-    const onClose = () => this.closePanel();
-
-    // Same branching as clicking the exercise in the list: a deleted anchor has no live code to
-    // scroll to, so fall back to the historical view.
-    const onShowInCode = (ex) => {
-      if (isAnchorDeleted(ex)) this._openHistoricalView?.(ex);
-      else this._scrollToExercise?.(ex);
+    this.filterEl = document.querySelector("#activities-filter");
+    this.views = {
+      list: document.querySelector("#activities-list"),
+      poll: document.querySelector("#activities-poll"),
+      mcq: document.querySelector("#activities-mcq"),
+      "code-exercise": document.querySelector("#activities-code-exercise"),
+      note: document.querySelector("#activities-note"),
     };
 
-    this.pollSummaryWidget = new PollExerciseWidget({
-      pollEl: this.pollEl,
-      onBack: onPollBack,
-      onClose,
-      onShowInCode,
-    });
-    this.codeWidget = new CodeExerciseSummaryWidget({
-      codeExerciseEl: this.codeExerciseEl,
-      onBack,
-      onClose,
-      onAddAsVariant: addResponseAsVariant,
-      onShowInCode,
-    });
+    const buildChrome = (viewEl, ex) => this._buildChrome(viewEl, ex);
+    this.pollWidget = new ResponsesWidget({ viewEl: this.views.poll, buildChrome });
+    this.codeWidget = new ResponsesWidget({ viewEl: this.views["code-exercise"], buildChrome, onAddAsVariant: addResponseAsVariant });
+    this.mcqWidget = new McqResultsWidget({ viewEl: this.views.mcq, buildChrome });
 
     this.#subscribeToManager();
 
-    const mostRecentActive = mostRecentlyCreated(
-      manager.getActiveExercises().filter((ex) => ex.type === "POLL" || ex.type === "POLL_MCQ")
-    );
+    const mostRecentActive = mostRecentlyCreated(manager.getActiveExercises().filter(isPollType));
     if (mostRecentActive) this._openActivePopover(mostRecentActive);
     this._renderList();
   }
@@ -938,41 +1067,39 @@ export class InstructorActivitiesPanel {
   #subscribeToManager() {
     this.manager.addEventListener("exerciseCreated", ({ detail: { exercise } }) => {
       this._renderList();
-      if (exercise.type !== "POLL" && exercise.type !== "POLL_MCQ") return;
-      this._openActivePopover(exercise);
+      if (isPollType(exercise)) this._openActivePopover(exercise);
     });
 
+    // Finishing is a "show me the results" moment: switch the side slot to the detail.
     this.manager.addEventListener("exerciseFinished", ({ detail: { exercise } }) => {
       this._renderList();
-      if (exercise.type === "POLL" || exercise.type === "POLL_MCQ") {
-        this._openFinished(exercise, { loading: exercise.type === "POLL" });
+      if (isPollType(exercise)) {
+        this._openFinished(exercise, { loading: exercise.type === "POLL", showPanel: true });
       } else {
-        this.openPanel();
-        this._showSummaryView(exercise, { loading: exercise.type === "CODE_VARIANT" });
+        this.showDetail(exercise, { loading: true });
       }
     });
 
     this.manager.addEventListener("summaryReady", ({ detail: { exerciseId, groups } }) => {
       const ex = this.manager.getExercise(exerciseId);
       if (!ex) return;
-      if (ex.type === "CODE_VARIANT") {
-        this.codeWidget.updateResponses(ex, groups);
-      } else {
-        this.pollSummaryWidget.updateResponses(ex, groups);
-      }
+      (ex.type === "CODE_VARIANT" ? this.codeWidget : this.pollWidget).updateResponses(ex, groups);
     });
 
+    // The version block's own "show summary" button.
     this.manager.addEventListener("showSummary", ({ detail: { exercise } }) => {
-      this.openPanel();
-      this._showSummaryView(exercise);
+      this.showDetail(exercise);
     });
 
     this.manager.addEventListener("responseReceived", ({ detail: { exercise, responseCount } }) => {
       if (this._activePopover.isOpenFor(exercise.id)) this._activePopover.updateResponseCount(responseCount);
+      this._renderList();
+      if (this._detailId === exercise.id) this._refreshDetailMeta(exercise);
     });
 
-    this.manager.addEventListener("exerciseUpdated", () => {
+    this.manager.addEventListener("exerciseUpdated", ({ detail: { exercise } }) => {
       this._renderList();
+      if (exercise && this._detailId === exercise.id) this.showDetail(exercise);
     });
 
     // Close anything still showing the deleted exercise (the historical view closes itself -- see
@@ -980,60 +1107,121 @@ export class InstructorActivitiesPanel {
     this.manager.addEventListener("exerciseDeleted", ({ detail: { exercise } }) => {
       if (this._activePopover.isOpenFor(exercise.id)) this._activePopover.close();
       if (this._completePopover.isOpenFor(exercise.id)) this._completePopover.close();
-      if (this._currentSummaryExerciseId === exercise.id) this._showView("list");
+      if (this._detailId === exercise.id) this._showView("list");
       this._renderList();
     });
   }
 
-  // Called once the sidebar has been hidden (by the activity bar or a close button): leaves the
-  // historical tab and resets to the list. Resets the view before closing the popover, same
-  // ordering as onPollBack, so notifyCompletePopoverClosed's own guard short-circuits instead of
-  // double-firing _showView.
-  onHidden() {
-    this._closeHistoricalView?.();
-    const wasPoll = !this.pollEl.hidden;
-    this._showView("list");
-    if (wasPoll) this._completePopover.close();
+  // The number of connected students (STUDENT_COUNT), for live rows' "N / M submitted".
+  setStudentCount(count) {
+    this._studentCount = count;
+    if (!this.manager.getActiveExercises().some(isListedActivity)) return;
+    this._renderList();
+    const ex = this._detailId != null ? this.manager.getExercise(this._detailId) : null;
+    if (ex) this._refreshDetailMeta(ex);
   }
 
-  // Opens the popover/sidebar to a specific exercise regardless of active/finished state --
-  // e.g. from clicking its code-editor gutter marker. A gutter marker only exists for a live
-  // anchor, so this always means switching to something live -- close the historical tab if
-  // it's showing.
+  // Called once the sidebar has been hidden (by the activity bar): same as the breadcrumb's back.
+  onHidden() {
+    this._backToList();
+  }
+
+  // Back to the list: leaves the historical tab, and closes a finished poll's popover along with
+  // its detail. Resets the view first, so notifyCompletePopoverClosed sees the list and doesn't
+  // reset it again.
+  _backToList() {
+    const wasPollDetail = this._view === "poll" || this._view === "mcq";
+    this._closeHistoricalView?.();
+    this._showView("list");
+    if (wasPollDetail) this._completePopover.close();
+  }
+
+  // From the code editor (an exercise's gutter marker): opens its popover. The side slot only
+  // changes if Activities is already showing: a finished exercise's detail replaces the list or
+  // detail, and a live poll replaces another exercise's detail (but not the list). A gutter
+  // marker only exists for a live anchor, so this always means switching to something live --
+  // close the historical tab if it's showing.
   openExercise(ex) {
     this._closeHistoricalView?.();
+    const panelVisible = !this.activitiesPanelEl.hidden;
     if (ex.end_ts == null) {
       this._openActivePopover(ex);
+      if (panelVisible && this._view !== "list") this.showDetail(ex);
     } else {
-      this._openFinished(ex);
+      this._openFinished(ex, { showPanel: panelVisible });
+    }
+  }
+
+  // Row click and prev/next. Popovers belong to the selected activity, so another one's closes.
+  _activate(ex) {
+    if (this._activePopoverId != null && this._activePopoverId !== ex.id) this._activePopover.close();
+    if (this._completePopoverId != null && this._completePopoverId !== ex.id) this._completePopover.close();
+
+    const removed = isAnchorDeleted(ex);
+    if (removed) {
+      this._openHistoricalView?.(ex);
+    } else if (ex.type === "CODE_VARIANT") {
+      this._scrollToExercise?.(ex);
+    } else if (ex.end_ts == null) {
+      this._openActivePopover(ex);
+    } else {
+      this._scrollToExercise?.(ex);
+      this._openCompletePopover(ex);
+    }
+    this.showDetail(ex);
+  }
+
+  // Shows an exercise's detail in the panel (switching the side slot to Activities): a code
+  // exercise's submissions, a finished poll's answers or MCQ results, or -- for a live poll, whose
+  // answers are in its popover -- just the summary card and a note.
+  showDetail(ex, { loading = false } = {}) {
+    this.openPanel();
+    this._detailId = ex.id;
+    if (ex.type === "CODE_VARIANT") {
+      this.manager.notifyCodeSummaryDisplayed(ex.id);
+      this.codeWidget.showSummary(ex, { loading });
+      this._showView("code-exercise");
+    } else if (ex.end_ts == null) {
+      const body = this._buildChrome(this.views.note, ex);
+      const note = isAnchorDeleted(ex)
+        ? "This code was removed — showing the snapshot."
+        : "Answers appear in the popover while the poll is live.";
+      body.append(el("p", "activity-detail-note", note));
+      this._showView("note");
+    } else if (ex.type === "POLL_MCQ") {
+      this.mcqWidget.show(ex);
+      this._showView("mcq");
+    } else {
+      this.pollWidget.showSummary(ex, { loading });
+      this._showView("poll");
     }
   }
 
   _showView(name) {
     if (name !== "code-exercise") this.manager.notifyCodeSummaryDisplayed(null);
     // if (name === "code-exercise") ==> we already notified w/ the actual exercise
-    if (name === "list") this._currentSummaryExerciseId = null;
-    this.listEl.hidden = name !== "list";
-    this.pollEl.hidden = name !== "poll";
-    this.codeExerciseEl.hidden = name !== "code-exercise";
+    if (name === "list") this._detailId = null;
+    this._view = name;
+    for (const [viewName, viewEl] of Object.entries(this.views)) viewEl.hidden = viewName !== name;
     this._syncPollHighlight();
   }
 
   // Called by the historical-view controller when the historical tab for `exerciseId` closes on
   // its own (its own X, "return to live", or clicking the live tab) -- if the sidebar is still
-  // showing that same exercise's summary, return it to the list, mirroring what the sidebar's own
-  // back/x buttons already do. Guarded by id: opening a *different* exercise's historical view
-  // also tears down the old one (asynchronously, after its fetch resolves), by which point the
-  // sidebar may already be showing the new exercise's summary -- that shouldn't be clobbered.
+  // showing that same exercise's detail, return it to the list, mirroring the breadcrumb's back.
+  // Guarded by id: opening a *different* exercise's historical view also tears down the old one
+  // (asynchronously, after its fetch resolves), by which point the sidebar may already be showing
+  // the new exercise's detail -- that shouldn't be clobbered.
   notifyHistoricalViewClosed(exerciseId) {
-    if (this._currentSummaryExerciseId === exerciseId) this._showView("list");
+    if (this._detailId === exerciseId) this._showView("list");
   }
+
+  // MARK: Popovers
 
   // Scrolls the anchored code into view before opening -- the poll's marker may not
   // already be on-screen (e.g. page load, or the user scrolled away since it opened). No-ops
-  // when the anchor's gone: the historical tab already shows its own popover, and an active poll
-  // has no sidebar view to fall back to, so opening this one too would just be a second,
-  // redundantly-positioned popover.
+  // when the anchor's gone: the historical tab already shows its own popover, so opening this one
+  // too would just be a second, redundantly-positioned popover.
   _openActivePopover(ex) {
     if (isAnchorDeleted(ex)) return;
     this._scrollToExercise?.(ex);
@@ -1049,27 +1237,22 @@ export class InstructorActivitiesPanel {
   }
 
   // Scrolls the anchored code into view, then opens the stage-3 review popover -- skipped when
-  // the anchor's gone, since the historical tab already shows its own copy of this popover and a
-  // second one (with nothing live to anchor it to) would just be redundant. For free-response
-  // POLLs, also opens the (now results-only) sidebar summary regardless of anchor state; MCQ
-  // results live entirely in the popover, so the sidebar panel is left untouched for those.
-  _openFinished(ex, options = {}) {
+  // the anchor's gone, since the historical tab already shows its own copy of this popover.
+  // `showPanel` also shows its detail in the sidebar (switching the side slot to Activities).
+  _openFinished(ex, { loading = false, showPanel = false } = {}) {
     if (!isAnchorDeleted(ex)) {
       this._scrollToExercise?.(ex);
       this._openCompletePopover(ex);
     }
-    if (ex.type === "POLL") {
-      this.openPanel();
-      this._showSummaryView(ex, options);
-    }
+    if (showPanel) this.showDetail(ex, { loading });
   }
 
-  // Called by the complete popover when it closes itself (e.g. via its own "x"). If the
-  // free-response poll summary is the sidebar's current view, close it too so the two stay
-  // in sync.
+  // Called by the complete popover when it closes itself (e.g. via its own "x"). If the sidebar
+  // shows the same poll's detail, close that too so the two stay in sync.
   notifyCompletePopoverClosed() {
+    const closedId = this._completePopoverId;
     this._completePopoverId = null;
-    if (!this.pollEl.hidden) this._showView("list");
+    if ((this._view === "poll" || this._view === "mcq") && this._detailId === closedId) this._showView("list");
     this._syncPollHighlight();
   }
 
@@ -1080,11 +1263,11 @@ export class InstructorActivitiesPanel {
   }
 
   // The editor's code-highlight for a poll should stay on as long as ANY of the active popover,
-  // the complete popover, or the (free-response-only) sidebar summary is showing it -- e.g.
-  // switching the sidebar to the list view while an active popover is still open elsewhere must
-  // not clear its highlight.
+  // the complete popover, or a poll's sidebar detail is showing it -- e.g. switching the sidebar
+  // to the list view while an active popover is still open elsewhere must not clear its highlight.
   _syncPollHighlight() {
-    const sidebarId = !this.pollEl.hidden ? this._currentPollId : null;
+    const detail = this._view !== "list" && this._detailId != null ? this.manager.getExercise(this._detailId) : null;
+    const sidebarId = detail && isPollType(detail) ? detail.id : null;
     this._notifyPollHighlight(this._activePopoverId ?? this._completePopoverId ?? sidebarId ?? null);
   }
 
@@ -1098,82 +1281,144 @@ export class InstructorActivitiesPanel {
   }
 
   _updateSelectedHighlight() {
-    this.listItemsEl.querySelectorAll(".activity-list-item[data-exercise-id]").forEach((el) => {
-      el.classList.toggle("selected", Number(el.dataset.exerciseId) === this._selectedActivityId);
+    this.listItemsEl.querySelectorAll(".activity-row[data-exercise-id]").forEach((row) => {
+      row.classList.toggle("selected", Number(row.dataset.exerciseId) === this._selectedActivityId);
     });
   }
 
-  _showSummaryView(ex, options = {}) {
-    this._currentSummaryExerciseId = ex.id;
-    if (ex.type === "CODE_VARIANT") {
-      this._currentPollId = null;
-      this.manager.notifyCodeSummaryDisplayed(ex.id);
-      this.codeWidget.showSummary(ex, options);
-      this._showView("code-exercise");
-    } else {
-      this._currentPollId = ex.id;
-      this.pollSummaryWidget.showSummary(ex, options);
-      this._showView("poll");
+  // MARK: Detail chrome
+
+  // Clears a detail view and fills it with the breadcrumb header and summary card; returns the
+  // scrolling body below them.
+  _buildChrome(viewEl, ex) {
+    const body = el("div", "activity-view-body");
+    body.append(buildSummaryCard(ex, {
+      meta: this._detailMeta(ex),
+      // Same branching as clicking the row: a deleted anchor has no live code to scroll to, so
+      // fall back to the historical view.
+      onShowInCode: () => (isAnchorDeleted(ex) ? this._openHistoricalView?.(ex) : this._scrollToExercise?.(ex)),
+    }));
+    viewEl.replaceChildren(this._buildHeader(ex), body);
+    refreshLiveTicker();
+    return body;
+  }
+
+  _buildHeader(ex) {
+    const list = this._navList(ex);
+    const index = list.findIndex((e) => e.id === ex.id);
+    return buildDetailHeader(ex, {
+      onBack: () => this._backToList(),
+      position: index >= 0 ? { index, total: list.length } : null,
+      onPrev: () => this._step(ex, -1),
+      onNext: () => this._step(ex, 1),
+    });
+  }
+
+  // Prev/next walk the list as filtered -- or the whole list, if the filter hides this exercise
+  // (e.g. a poll that just finished while the list shows only code).
+  _navList(ex) {
+    const filtered = this._visibleExercises();
+    return filtered.some((e) => e.id === ex.id) ? filtered : this._visibleExercises("all");
+  }
+
+  _step(ex, delta) {
+    const list = this._navList(ex);
+    const index = list.findIndex((e) => e.id === ex.id);
+    const target = index >= 0 ? list[index + delta] : null;
+    if (target) this._activate(target);
+  }
+
+  // The list changed (e.g. a new exercise): keep the header's "i / N" and prev/next current.
+  _refreshDetailHeader() {
+    const ex = this._view !== "list" && this._detailId != null ? this.manager.getExercise(this._detailId) : null;
+    if (!ex) return;
+    this.views[this._view].querySelector(":scope > .activity-breadcrumb")?.replaceWith(this._buildHeader(ex));
+  }
+
+  _refreshDetailMeta(ex) {
+    const meta = this.views[this._view]?.querySelector(".summary-card-meta");
+    if (meta) meta.textContent = this._detailMeta(ex);
+  }
+
+  // "24 responses", or "N / M submitted" while live (once the student count is known).
+  _countText(ex) {
+    const noun = ex.type === "CODE_VARIANT" ? "submission" : "response";
+    const responses = ex.ExerciseResponses ?? [];
+    if (ex.end_ts == null) {
+      const real = responses.filter((r) => !r.isSimulated).length;
+      return this._studentCount > 0 ? `${real} / ${Math.max(this._studentCount, real)} submitted` : plural(real, noun);
     }
+    return plural(responses.length, noun);
+  }
+
+  _rowMeta(ex) {
+    if (isAnchorDeleted(ex)) return "Removed from code";
+    const count = this._countText(ex);
+    return ex.end_ts == null ? count : `${count} · ${relativeTime(ex.end_ts)}`;
+  }
+
+  // "24 responses · main.py:5" (no location once the code's removed).
+  _detailMeta(ex) {
+    const location = isAnchorDeleted(ex) ? null : this._getLocationLabel?.(ex);
+    return location ? `${this._countText(ex)} · ${location}` : this._countText(ex);
+  }
+
+  // MARK: List
+
+  // The listed exercises matching `filter`, in list order.
+  _visibleExercises(filter = this._filter) {
+    const matches = { all: () => true, polls: isPollType, code: (ex) => ex.type === "CODE_VARIANT" }[filter];
+    return listOrder(this.manager.getExercises().filter((ex) => isListedActivity(ex) && matches(ex)));
+  }
+
+  _renderFilterChips() {
+    const all = this.manager.getExercises().filter(isListedActivity);
+    const counts = { all: all.length, polls: all.filter(isPollType).length, code: all.length - all.filter(isPollType).length };
+    this.filterEl.replaceChildren(
+      ...[["all", "All"], ["polls", "Polls"], ["code", "Code"]].map(([key, label]) => {
+        const chip = el("button", "filter-chip", label);
+        chip.type = "button";
+        chip.setAttribute("aria-pressed", String(this._filter === key));
+        chip.append(el("span", "filter-chip-count", String(counts[key])));
+        chip.addEventListener("click", () => {
+          if (this._filter === key) return;
+          this._filter = key;
+          this._renderList();
+        });
+        return chip;
+      }),
+    );
   }
 
   _renderList() {
-    this.listItemsEl.innerHTML = "";
-    [...this.manager.getExercises()].reverse().forEach((ex) => {
-      const isPoll = ex.type === "POLL" || ex.type === "POLL_MCQ";
-      if (!isPoll && ex.type !== "CODE_VARIANT") return;
-
-      let item = document.createElement("div");
-      item.className = "activity-list-item";
-      item.classList.toggle("anchor-deleted", isAnchorDeleted(ex));
-      let isActive = ex.end_ts == null;
-      let icon = activityIconHtml(ex);
-      let preview = activityPreviewText(ex);
-      let previewClass = ex.type === "CODE_VARIANT" ? "activity-item-preview is-code" : "activity-item-preview";
-      let badge = isActive ? `<span class="activity-item-badge badge-active">Active</span>` : "";
-      item.innerHTML = `${icon}<span class="${previewClass}">${preview}</span>${badge}`;
-
-      if (isPoll) {
-        item.dataset.exerciseId = ex.id;
-        item.classList.toggle("selected", ex.id === this._selectedActivityId);
-        item.addEventListener("click", () => {
-          if (isAnchorDeleted(ex)) this._openHistoricalView?.(ex);
-          else if (isActive) {
-            this._openActivePopover(ex);
-          } else {
-            this._openFinished(ex);
-          }
-        });
-      } else {
-        item.addEventListener("click", () => {
-          if (isAnchorDeleted(ex)) {
-            this._openHistoricalView?.(ex);
-          } else {
-            this._scrollToExercise?.(ex);
-          }
-          this.openPanel();
-          this._showSummaryView(ex);
-        });
-      }
-
-      // The only place an exercise can be deleted from.
-      if (this._deleteExercise) {
-        const deleteBtn = document.createElement("button");
-        deleteBtn.className = "activity-item-delete";
-        deleteBtn.title = "Delete activity";
-        deleteBtn.setAttribute("aria-label", "Delete activity");
-        deleteBtn.innerHTML =
-          `<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5"/></svg>`;
-        deleteBtn.addEventListener("click", async (e) => {
-          e.stopPropagation();
-          if (!window.confirm("Permanently delete this activity? Neither you nor students will be able to access it in the future.\n\nNOTE: It is not recommended to delete activities that have been completed by students.")) return;
-          deleteBtn.disabled = true;
-          const ok = await this._deleteExercise(ex);
-          if (!ok) deleteBtn.disabled = false;
-        });
-        item.appendChild(deleteBtn);
-      }
-      this.listItemsEl.appendChild(item);
+    this._renderFilterChips();
+    renderSectionedList(this.listItemsEl, this._visibleExercises(), (ex) => this._buildRow(ex), {
+      emptyText: this._filter === "all" ? "No activities yet" : "No activities of this type",
     });
+    this._updateSelectedHighlight();
+    this._refreshDetailHeader();
+    refreshLiveTicker();
+  }
+
+  _buildRow(ex) {
+    const row = buildActivityRow(ex, { meta: this._rowMeta(ex), onClick: () => this._activate(ex) });
+
+    // The only place an exercise can be deleted from.
+    if (this._deleteExercise) {
+      const deleteBtn = el("button", "activity-row-delete");
+      deleteBtn.type = "button";
+      deleteBtn.title = "Delete activity";
+      deleteBtn.setAttribute("aria-label", "Delete activity");
+      deleteBtn.innerHTML = TRASH_ICON;
+      deleteBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (!window.confirm("Permanently delete this activity? Neither you nor students will be able to access it in the future.\n\nNOTE: It is not recommended to delete activities that have been completed by students.")) return;
+        deleteBtn.disabled = true;
+        const ok = await this._deleteExercise(ex);
+        if (!ok) deleteBtn.disabled = false;
+      });
+      row.append(deleteBtn);
+    }
+    return row;
   }
 }

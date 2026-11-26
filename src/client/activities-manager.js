@@ -436,6 +436,15 @@ export class StudentActivitiesManager extends EventTarget {
       answer,
       responseId: res.responseId,
     });
+
+    // Keep our own copy current, so the activities list shows "You: …" / "Submitted" right away.
+    const ex = this.exercises.find((e) => e.id === exerciseId);
+    if (!ex) return;
+    ex.ExerciseResponses ??= [];
+    const mine = ex.ExerciseResponses.find((r) => r.student_id === this.userId);
+    if (mine) mine.answer = answer;
+    else ex.ExerciseResponses.push({ id: res.responseId, student_id: this.userId, answer });
+    this.dispatchEvent(new CustomEvent("exerciseUpdated", { detail: { exercise: ex } }));
   }
 
   // Fetches aggregate per-choice counts for a finished POLL_MCQ exercise -- students never

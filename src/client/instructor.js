@@ -159,9 +159,13 @@ function initialize({
   // MARK: Connected students
   // The server sends the number of distinct students in the lecture (excluding this instructor)
   // whenever someone joins or leaves, and once right after this socket joins.
+  // The activities panel also uses it for live exercises' "N / M submitted".
   const studentCountEl = document.querySelector("#student-count");
+  let studentCount = null;
   socket.on(SOCKET_MESSAGE_TYPE.STUDENT_COUNT, ({ sessionId, count }) => {
     if (Number(sessionId) !== sessionNumber) return;
+    studentCount = count;
+    activitiesPanel?.setStudentCount(count);
     studentCountEl.hidden = false;
     studentCountEl.classList.toggle("is-empty", count === 0);
     studentCountEl.querySelector(".student-count-text").textContent =
@@ -242,6 +246,8 @@ function initialize({
     hidePollPopover: (key) => workspace.hidePollPopover(key),
     coordinator: pollPopoverCoordinator,
     onClose: () => activitiesPanel?.notifyCompletePopoverClosed(),
+    // A free-response poll's answers are in the Activities panel, not the popover.
+    onSeeAnswers: (ex) => activitiesPanel?.showDetail(ex),
   });
 
   // The only poll-creation entry point (right-click "Create Poll" in the editor).
@@ -375,9 +381,22 @@ function initialize({
 
   activitiesPanel = new InstructorActivitiesPanel(activitiesManager, {
     activitiesPanelEl: document.querySelector("#activities-container"),
-    // Auto-opening the panel (e.g. when an exercise finishes) replaces whatever the side slot shows.
+    // Showing a detail (e.g. when an exercise finishes) replaces whatever the side slot shows.
     openPanel: () => sidePanel.show("activities"),
-    closePanel: () => sidePanel.hide(),
+    studentCount,
+    // "main.py:5" in a detail's summary card: the exercise's file and its first line.
+    getLocationLabel: (ex) => {
+      const fileId = workspace.fileIdForExercise(ex);
+      const name = fileId != null ? workspace.fs.getFile(fileId)?.name : null;
+      if (!name) return null;
+      const editor = workspace.editorFor(fileId);
+      const pos = !editor
+        ? null
+        : ex.type === "CODE_VARIANT"
+          ? editor.getVersionBlock(ex.VersionBlockId)?.getPosition(editor.view.state)?.from
+          : editor.getPollAnchorPosition(ex.id);
+      return pos != null ? `${name}:${editor.view.state.doc.lineAt(pos).number}` : name;
+    },
     onPollPanelOpenChange: (id) => workspace.setPollHighlightOpen(id),
     activePopover: instructorActivePollPopover,
     completePopover: instructorCompletePollPopover,

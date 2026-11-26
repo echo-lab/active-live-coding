@@ -32,15 +32,16 @@ function noAnswerEl() {
 // MARK: InstructorPollCompletePopover
 //
 // Floating popover for stage 3 (complete/review) of a poll exercise, on the instructor's side.
-// Always shows the original question. For POLL_MCQ it also shows the aggregate results (which
-// no longer appear in the sidebar at all); for free-response POLL it shows only the question --
-// the sidebar (PollExerciseWidget in activities-panel.js) shows the aggregated responses instead.
+// Always shows the original question. For POLL_MCQ it also shows the aggregate results (the
+// Activities panel shows them too); for free-response POLL it shows only the question and a "See
+// answers" link (`onSeeAnswers`) to the Activities panel, which shows the responses.
 export class InstructorPollCompletePopover {
-  constructor({ showPollPopover, hidePollPopover, coordinator, onClose }) {
+  constructor({ showPollPopover, hidePollPopover, coordinator, onClose, onSeeAnswers = null }) {
     this._showPollPopover = showPollPopover;
     this._hidePollPopover = hidePollPopover;
     this._coordinator = coordinator;
     this._onClose = onClose;
+    this._onSeeAnswers = onSeeAnswers;
     this._rootEl = null;
     this._anchorKey = null;
     this._exerciseId = null;
@@ -107,6 +108,14 @@ export class InstructorPollCompletePopover {
       const choices = exercise.default_answer ? JSON.parse(exercise.default_answer) : [];
       const { counts, total } = computeMcqCounts(choices, exercise.ExerciseResponses ?? []);
       PollMcqBuilder.buildResults(root, choices, counts, total);
+    } else if (this._onSeeAnswers) {
+      const seeAnswers = document.createElement("button");
+      seeAnswers.type = "button";
+      seeAnswers.className = "poll-popover-see-answers";
+      seeAnswers.textContent = "See answers →";
+      seeAnswers.title = "Show this poll's answers in the Activities panel";
+      seeAnswers.addEventListener("click", () => this._onSeeAnswers(exercise));
+      root.appendChild(seeAnswers);
     }
 
     container.appendChild(root);

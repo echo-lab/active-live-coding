@@ -1,5 +1,6 @@
 /* The left-hand activity bar and the side slot next to it (side-panel.js), plus the panels shown
-   in the slot: the file tree (file-tree.js) and the activities panel (activities-panel.js).
+   in the slot: the file tree (file-tree.js), the activities panel (activities-panel.js: list and
+   detail views) and the settings panel.
    Shared by the instructor, student and review pages. Colors come from the tokens on :root in
    style.css. */
 
@@ -142,7 +143,8 @@ body.side-panel-resizing {
 }
 
 /* MARK: Panel header
-   The title row at the top of each panel ("Files", "Settings"). */
+   The title row at the top of each panel ("Files", "Activities", "Settings"); the activity detail's
+   breadcrumb reuses it. */
 
 .side-panel-header {
   display: flex;
@@ -197,7 +199,399 @@ body.side-panel-resizing {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background-color: var(--surface-panel);
+}
+
+/* Each view (the list, or one activity's detail) fills the panel: a fixed header, then a body
+   that scrolls. */
+.activity-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.activity-view-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 12px 12px;
+  box-sizing: border-box;
+}
+
+.activity-row-title.is-code,
+.breadcrumb-title.is-code,
+.summary-card-title.is-code {
+  font-family: "Courier New", monospace;
+}
+
+/* "LIVE 0:42" / "DONE" / "removed" */
+.status-chip {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-chip--live {
+  background-color: var(--live);
+  color: white;
+}
+
+.status-chip--done {
+  background-color: var(--done-bg);
+  color: var(--done);
+}
+
+.status-chip--removed {
+  background-color: var(--removed-bg);
+  color: var(--text-muted);
+}
+
+/* MARK: Activities list */
+
+.activity-filter-chips {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px 2px;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
   background-color: white;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.filter-chip:hover {
+  color: var(--text);
+}
+
+.filter-chip[aria-pressed="true"] {
+  border-color: var(--brand);
+  background-color: var(--brand);
+  color: white;
+}
+
+.filter-chip-count {
+  opacity: 0.75;
+}
+
+.activity-section-label {
+  display: flex;
+  gap: 6px;
+  padding: 10px 2px 4px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.activity-section-count {
+  font-weight: 400;
+}
+
+.activity-list-empty {
+  padding: 24px 0;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.activity-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: white;
+  cursor: pointer;
+}
+
+.activity-row--live {
+  border-color: var(--live);
+  background-color: var(--live-bg);
+}
+
+.activity-row:hover,
+.activity-row.selected {
+  border-color: var(--brand);
+}
+
+.activity-row.selected {
+  background-color: var(--brand-tint);
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+
+/* Admin replay: a row that isn't clickable. */
+.activity-row.is-static {
+  cursor: default;
+}
+
+/* Type tile: brand when done, amber on white when live, gray when removed. */
+.activity-icon {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background-color: var(--brand-tint);
+  color: var(--brand);
+}
+
+.activity-row--live .activity-icon {
+  background-color: white;
+  color: var(--live);
+}
+
+.activity-row--removed .activity-icon {
+  background-color: var(--removed-bg);
+  color: var(--removed);
+}
+
+.activity-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.activity-row-title,
+.activity-row-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-row-title {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.activity-row-meta {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.activity-row--live .activity-row-meta {
+  color: var(--live-text);
+}
+
+/* Instructor only: delete an activity (shown on row hover/focus). */
+.activity-row-delete {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: -4px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  visibility: hidden;
+}
+
+.activity-row:hover .activity-row-delete,
+.activity-row-delete:focus-visible {
+  visibility: visible;
+}
+
+.activity-row-delete:hover {
+  background-color: var(--danger-bg);
+  color: var(--danger);
+}
+
+.activity-row-delete:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* MARK: Activity detail
+   Breadcrumb header ("‹ Activities / title  i / N ‹ ›"), summary card, then the body. */
+
+.activity-breadcrumb {
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.breadcrumb-back {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px 3px 2px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.breadcrumb-back:hover {
+  background-color: var(--surface-hover);
+}
+
+.breadcrumb-sep {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.breadcrumb-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breadcrumb-position {
+  flex: 0 0 auto;
+  margin: 0 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.breadcrumb-nav-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background-color: white;
+  color: var(--text-muted);
+}
+
+.breadcrumb-nav-btn:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.breadcrumb-nav-btn:disabled {
+  border-color: var(--border);
+  cursor: default;
+  opacity: 0.4;
+}
+
+.summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: white;
+}
+
+.summary-card-top,
+.summary-card-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.summary-card-type {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.summary-card-title {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.summary-card-title.is-code {
+  font-size: 13px;
+}
+
+.summary-card-meta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary-card-show {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: white;
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.summary-card-show:hover {
+  color: var(--brand);
+}
+
+/* Live polls and removed activities: nothing to show beyond the card. */
+.activity-detail-note {
+  margin: 0 2px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+/* "Grouped · 4 | All 24" */
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 10px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background-color: var(--surface-chrome);
+}
+
+.segmented-btn {
+  padding: 2px 10px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.segmented-btn[aria-pressed="true"] {
+  background-color: white;
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }
 
 /* MARK: Settings panel */

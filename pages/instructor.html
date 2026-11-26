@@ -38,14 +38,15 @@
       <aside id="side-panel" class="side-panel">
         <div id="file-tree-panel"></div>
         <div id="activities-container">
-          <div id="activities-list">
-            <div id="activities-list-header" class="poll-activity-header">
-              <span>Activities</span>
-            </div>
-            <div id="activities-list-items"></div>
+          <div id="activities-list" class="activity-view">
+            <div class="side-panel-header"><span class="side-panel-title">Activities</span></div>
+            <div id="activities-filter" class="activity-filter-chips" role="group" aria-label="Filter activities"></div>
+            <div id="activities-list-items" class="activity-view-body"></div>
           </div>
-          <div id="activities-poll" hidden></div>
-          <div id="activities-code-exercise" hidden></div>
+          <div id="activities-poll" class="activity-view" hidden></div>
+          <div id="activities-mcq" class="activity-view" hidden></div>
+          <div id="activities-code-exercise" class="activity-view" hidden></div>
+          <div id="activities-note" class="activity-view" hidden></div>
         </div>
         <div id="settings-panel" class="settings-panel" hidden>
           <div class="side-panel-header"><span class="side-panel-title">Settings</span></div>

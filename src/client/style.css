@@ -31,6 +31,9 @@
   /* Status: done (also the "students connected" dot) */
   --done: #2e7d32;
   --done-bg: #e7f4e8;
+  /* Status: removed (an activity whose code was deleted) */
+  --removed: #9aa1ad;
+  --removed-bg: #f1f2f5;
   /* Destructive actions (e.g. End session) */
   --danger: #c62828;
   --danger-bg: #fdecea;
@@ -847,150 +850,6 @@ td {
 /* Ensure the HTML `hidden` attribute always wins, even against display rules below */
 [hidden] { display: none !important; }
 
-/* Activities panel content views */
-#activities-list,
-#activities-poll,
-#activities-code-exercise,
-#student-activities-list,
-#student-activity {
-  width: 100%;
-  height: 100%;
-  overflow-y: auto;
-  padding: 14px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-/* List items */
-.activity-list-item {
-  width: 100%;
-  padding: 8px 10px;
-  margin-bottom: 6px;
-  border: 1px solid #e0e0e0;
-  border-radius: 6px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  box-sizing: border-box;
-  background: white;
-}
-
-.activity-list-item:hover {
-  background: #f0f0ff;
-  border-color: #646cff;
-}
-
-.activity-list-item.selected {
-  border-color: #646cff;
-  border-width: 2px;
-  padding: 7px 9px;
-  box-shadow: 0 0 0 1px #646cff33;
-}
-
-.activity-item-icon {
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  line-height: 1;
-  font-weight: bold;
-  color: white;
-}
-
-.activity-item-icon-poll {
-  border-radius: 50%;
-  background-color: #5861ff;
-}
-
-.activity-item-icon-code {
-  border-radius: 4px;
-  background-color: #646cff;
-  font-family: "Courier New", monospace;
-  font-size: 9px;
-}
-
-.activity-list-item.anchor-deleted .activity-item-icon {
-  opacity: 0.5;
-}
-
-.activity-item-preview {
-  flex: 1;
-  font-size: 13px;
-  color: #333;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.activity-item-preview.is-code {
-  font-family: "Courier New", monospace;
-}
-
-.activity-list-item.anchor-deleted .activity-item-preview {
-  color: #999;
-}
-
-.activity-item-answer {
-  font-size: 12px;
-  color: #888;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 100px;
-}
-
-.activity-item-badge {
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 10px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.badge-active {
-  background: #fdecec;
-  color: #c62828;
-}
-
-/* Instructor-only: delete an activity (shown on row hover/focus) */
-.activity-item-delete {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  margin-left: auto;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: #888;
-  cursor: pointer;
-  visibility: hidden;
-}
-
-.activity-list-item:hover .activity-item-delete,
-.activity-item-delete:focus-visible {
-  visibility: visible;
-}
-
-.activity-item-delete:hover {
-  background: #fdecec;
-  color: #c62828;
-}
-
-.activity-item-delete:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
 /* Activity panel header rows (back button + optional timer) */
 #student-activity-header {
   width: 100%;
@@ -1084,47 +943,6 @@ td {
   word-break: break-word;
 }
 
-/* Back buttons — subtle link style */
-.poll-back-btn,
-#student-activity-back {
-  background: none;
-  border: none;
-  padding: 0;
-  font-size: 12px;
-  color: #646cff;
-  cursor: pointer;
-  border-radius: 0;
-  font-weight: 400;
-  margin-bottom: 10px;
-  align-self: flex-start;
-}
-
-.poll-back-btn:hover,
-#student-activity-back:hover {
-  color: #4a50cc;
-  text-decoration: underline;
-  border-color: transparent;
-}
-
-/* List headers */
-#activities-list-header,
-#student-activities-list-header {
-  font-weight: 600;
-  font-size: 14px;
-  color: #444;
-  margin-bottom: 10px;
-}
-
-/* Student placeholder */
-#student-activities-placeholder {
-  color: lightgrey;
-  font-size: large;
-  font-weight: bold;
-  user-select: none;
-  margin-top: 20px;
-  align-self: center;
-}
-
 /* Activity type toggle (Text / Code / Fork) */
 #activity-type-toggle {
   display: flex;
@@ -1200,16 +1018,6 @@ td {
   font-size: 13px;
   resize: vertical;
   margin: 8px 0;
-}
-
-/* Active view */
-.poll-activity-header {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  width: 100%;
-  margin-bottom: 14px;
 }
 
 .poll-code-box {
@@ -1554,7 +1362,7 @@ td {
 
 .cm-version-block-widget.exercise-open {
   /* animation: cm-version-block-border-flash 2.5s ease-in-out infinite; */
-  border: 2px dashed #ff9600;
+  border: 2px dashed var(--live);
 }
 
 .cm-version-block-widget.code-summary-active {
@@ -2268,30 +2076,24 @@ td {
   border: solid 1px #d5d5d5;
 }
 
-/* Align the sidebar's new close ("x") button, which sits alongside the "Back to list" link, to
-   the same top edge rather than the header row's default vertical centering. */
-.poll-activity-header .poll-popover-close {
-  align-self: flex-start;
-}
-
-/* Deliberately understated: a muted link beside the "x" that jumps back to the exercise's code. */
-.activity-show-in-code {
-  background: none;
-  border: none;
+/* Free-response polls: a link to the answers in the Activities panel. */
+.poll-popover-see-answers {
+  display: block;
+  margin-top: 10px;
   padding: 0;
-  margin: 0 10px 10px auto;
-  align-self: flex-start;
-  font-size: 11px;
-  font-weight: 400;
-  color: #999;
+  border: none;
+  background: none;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
 
-.activity-show-in-code:hover {
-  color: #555;
+.poll-popover-see-answers:hover {
+  color: var(--brand-hover);
   text-decoration: underline;
-  border-color: transparent;
 }
+
 /* MARK: Multi-file workspace
    #workspace-row: the activity bar, the side panel (style-side-panel.css), then the editor and
    output in .parent-container's grid. */
@@ -2703,15 +2505,15 @@ td {
 }
 
 /* MARK: Active-exercise badge (makeExerciseBadge in instructor-awareness-config.js)
-   A file (tree row / tab) holding an active exercise (poll or code): the live-poll gutter marker's
-   red "?", minus the pulse. Sits before the instructor badge when both are shown. */
+   A file (tree row / tab) holding an active exercise (poll or code): a "?" in the live status
+   color. Sits before the instructor badge when both are shown. */
 .exercise-badge {
   display: inline-block;
   flex: 0 0 auto;
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background-color: #e5484d;
+  background-color: var(--live);
   color: white;
   font-family: system-ui, sans-serif;
   font-size: 8px;
