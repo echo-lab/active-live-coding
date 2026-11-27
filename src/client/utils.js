@@ -296,24 +296,3 @@ export function resolveGroupResponsesSetting() {
   });
   return pendingGroupResponsesChoice;
 }
-
-export const EXAMPLE_CODE = `# Here is some example code
-
-# Slow version
-def fibonacci(i):
-  if i == 0 or i == 1:
-    return 1
-  
-  return fibonacci(i-1) + fibonacci(i-2)
-    
-
-# Faster version
-def fibonacci(n):
-  fibs = []
-  for i in range(n):
-    if i <= 1:
-      fibs.append(1)
-      continue
-    fibs.append(fibs[i-1]+fibs[i-2])
-  return fibs[-1]
-`;

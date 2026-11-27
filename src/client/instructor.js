@@ -19,7 +19,6 @@ import { LectureFileSystem } from "./file-system.js";
 import { InstructorWorkspace } from "./workspace.js";
 import { InstructorActivitiesPanel, isAnchorDeleted } from "./activities-panel.js";
 import { InstructorActivitiesManager } from "./activities-manager.js";
-import { fillInBlankExtensions } from "./cm-fill-in-the-blank.js";
 import { PollCreatePopover } from "./poll-create-popover.js";
 import { InstructorActivePollPopover } from "./poll-active-popover.js";
 import { InstructorPollCompletePopover } from "./poll-complete-popover.js";

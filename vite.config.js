@@ -18,8 +18,6 @@ export default defineConfig({
         studentPage: resolve(import.meta.dirname, "pages/student-page.html"),
         reviewLecture: resolve(import.meta.dirname, "pages/review-lecture.html"),
         lectureList: resolve(import.meta.dirname, "pages/lecture-list.html"),
-        listSessions: resolve(import.meta.dirname, "pages/analysis/sessions.html"),
-        sessionDeets: resolve(import.meta.dirname, "pages/analysis/session.html"),
       },
     },
   },

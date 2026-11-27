@@ -1488,74 +1488,6 @@ td {
   font-size: 13px;
 } */
 
-/* =========================================
-   Fill-in-the-blank widget (main editor)
-   ========================================= */
-
-.cm-fill-in-blank-widget {
-  width: 100%;
-  border: 2px solid #646cffab;
-  /* border-top: 2px solid #646cff;
-  border-bottom: 2px solid #646cff; */
-  /* background: #f8f8ff; */
-  background: #fff;
-  box-sizing: border-box;
-  border-radius: 5px;
-  position:relative;
-  min-height: 35px;
-  transition: border-color 0.2s;
-}
-
-.cm-fill-in-blank-widget.cm-fitb-dirty {
-  border-color: #f0b000;
-}
-
-.cm-fill-in-blank-widget.cm-fitb-submitted {
-  border-color: #2e7d32;
-}
-
-.cm-fitb-run-btn,
-.cm-fitb-submit-btn {
-  padding: 3px 10px;
-  font-size: 12px;
-  border-radius: 5px;
-  border: 1px solid #ccc;
-  cursor: pointer;
-  background: white;
-  position: absolute;
-  z-index: 999;
-  opacity: 95%;
-}
-
-.cm-fitb-run-btn {
-  top: 5px;
-  right: 75px;
-}
-
-.cm-fitb-submit-btn {
-  top: 5px;
-  right: 5px;
-}
-
-.cm-fitb-run-btn:hover {
-  background: #e8ffe8;
-  border-color: #2e7d32;
-}
-
-.cm-fitb-submit-btn:hover {
-  background: #e8e8ff;
-  border-color: #646cff;
-}
-
-.cm-fill-in-blank-widget .cm-editor {
-  background: transparent;
-  outline: none !important;
-}
-
-.cm-fill-in-blank-widget .cm-gutters {
-  display: none;
-}
-
 /***************************************/
 /*  Poll MCQ Builder                   */
 /***************************************/
@@ -1838,7 +1770,7 @@ td {
 .poll-popover--anchored {
   position: absolute;
   top: 0;
-  z-index: 1000; /* above in-editor layers (.cm-version-block-widget, .cm-fitb-run-btn @ 999) */
+  z-index: 1000; /* above in-editor layers (.cm-version-block-widget) */
 }
 
 /* Shift the whole popover up when the anchored code is a single line, so it doesn't sit

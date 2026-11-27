@@ -97,37 +97,6 @@ let flushEvents = async () => {
 
 registerAdminRoutes(app, { flushLecture, flushEvents });
 
-// MARK: list lectures
-// Return a list of all the lectures.
-app.get("/lecture-sessions", async (req, res) => {
-  try {
-    let response = await db.transaction({ type: Sequelize.Transaction.TYPES.DEFERRED }, async (t) => {
-      let sessions = await LectureSession.findAll(
-        {
-          order: [["createdAt", "DESC"]],
-        },
-        { transaction: t },
-      );
-      sessions = sessions.map((sesh) => ({
-        id: sesh.id,
-        name: sesh.name,
-        startTime: sesh.createdAt,
-        status: sesh.isFinished ? "CLOSED" : "OPEN",
-      }));
-      return { sessions };
-    });
-    res.json(response);
-  } catch (error) {
-    console.error("Error fetching all sessions:", error);
-    res.json({ error: error.message });
-  }
-});
-
-// Returns all the student sessions associated w/ a lecture.
-app.get("/session-details", async (req, res) => {
-  res.json({ error: "Not implemented" });
-});
-
 // MARK: List my lectures
 // Return lectures created by the given user, most recent first, for lecture-list.html.
 app.get("/my-lectures", async (req, res) => {
@@ -656,10 +625,6 @@ app.post("/current-session-student", async (req, res) => {
     console.error("Failed to get or create student session:", error);
     res.json({ error: error.message });
   }
-});
-
-app.post("/record-playground-changes", async (req, res) => {
-  return res.json({ error: "no longer supported" });
 });
 
 // MARK: Read-only lecture review

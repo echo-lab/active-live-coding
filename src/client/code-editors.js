@@ -10,7 +10,6 @@ import {
   setInstructorSelection,
 } from "./cm-extensions.js";
 import { exerciseDiffGutter, setExerciseBaseCode, reviewEditorExtensions } from "./cm-diff-extensions.js";
-import { activateFillInBlankEffect, fillInBlankViewField } from "./cm-fill-in-the-blank.js";
 import { addVersionBlockEffect, removeVersionBlockEffect, VersionBlockWidget, versionBlocksField, versionBlockExtensions, StudentVersionBlockWidget } from "./cm-version-widget.js";
 import { versionWidgetTooltipExtensions } from "./cm-tooltip.js";
 import {
@@ -430,7 +429,6 @@ export class InstructorCodeEditor {
           this.broadcastInstructorChanges.bind(this)
         ),
         capLength,
-        fillInBlankViewField,
         ...versionBlockExtensions(),
         ...versionWidgetTooltipExtensions(this.createNewVersionBlock.bind(this), this.requestCreatePoll.bind(this)),
         ...pollMarkerExtensions(onOpenPollMarker, (id) => this.activitiesManager?.markPollAnchorDeleted(id)),

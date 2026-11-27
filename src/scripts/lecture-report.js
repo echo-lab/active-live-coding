@@ -261,7 +261,6 @@ for (const ex of exercises) countsByType[ex.type] = (countsByType[ex.type] ?? 0)
 console.log(`Poll (free response): ${countsByType.POLL ?? 0}`);
 console.log(`Poll (multiple choice): ${countsByType.POLL_MCQ ?? 0}`);
 console.log(`Coding exercise: ${countsByType.CODE_VARIANT ?? 0}`);
-if (countsByType.CODE_FITB) console.log(`CODE_FITB (legacy/unexpected type -- not created by the current app): ${countsByType.CODE_FITB}`);
 
 // MARK: Lecture-level engagement
 console.log(`\n=== LECTURE-LEVEL ENGAGEMENT ===`);

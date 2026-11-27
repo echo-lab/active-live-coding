@@ -44,7 +44,7 @@ export function createAnswerDisplay(answer, exerciseType, { label = "Your submis
   const content = document.createElement("div");
   content.className = "answer-display-content";
 
-  if (exerciseType === "CODE_FITB" || exerciseType === "CODE_VARIANT") {
+  if (exerciseType === "CODE_VARIANT") {
     const editorContainer = document.createElement("div");
     new ReviewCodeEditor({ node: editorContainer, doc: trimmed.split("\n"), isEditable: false });
     content.appendChild(editorContainer);

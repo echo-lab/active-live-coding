@@ -1,32 +1,52 @@
 Context:
-- This web app is a research prototype that support CS lectures that use live coding. 
+- This web app is a research prototype that supports CS lectures that use live coding. 
 - Instructors are presented with a code editor where they can write and run Python.
 - Students are presented with a read-only version of the instructor's code editor that updates in real time.
-- We are building off of an older app, so there may be some legacy code around.
+- The app grew out of an older app. Known leftovers from it were removed in Nov 2026; if you find code that nothing uses, point it out rather than building on it.
 - Instructors can create short exercises for the students, where the student have to enter code or text.
 - Once an instructor marks an active exercise as complete, the app shows a summary on the instructor's screen that aggregates student responses.
 - To create a text-input exercise, the instructor right clicks the editor, selects "create poll," and then enters their question in the popover that appears. Students answer in a similar popover.
 - To create a code exercise, instructors select one or more lines of code in the editor, right click, and then select "Create exercise". This creates a "Version Block", and gives each student their own variant they can edit and submit. Instructors can view student responses in the activities panel, and they can walk through different solutions by adding them as variants in the version block.
 - The students have a read-only copy of the instructor's editor that updates in real time. The student editor reflects all of the instructor's Version Blocks, including all variants the instructor has authored, as well as their own variant (i.e., the student response to that exercise). 
 - For completed exercises (free-response poll exercises and coding exercises), the instructor can view student responses in the sidebar. When there are enough responses, they are grouped automatically.
-- The app can host multiple lectures at the same time, although it is not expected this will happen very much in practice.
+- The app can host multiple lectures at the same time.
+
+Glossary (use these terms; code names in parentheses):
+- Lecture: one live-coding class meeting (`LectureSession`). A Student session is one student's participation in a lecture (`StudentSession`).
+- Exercise: the umbrella term for anything students respond to, either a poll or a code exercise (`ClassExercise`, distinguished by `type`). The "activities panel" is just the UI that lists exercises; "activity" means the same thing as exercise.
+- Poll: a question students answer in a popover. Free-response by default, with optional multiple choices. It is one concept, but it is stored as two types: `type: "POLL"` (free-response) or `type: "POLL_MCQ"` (two or more choices). Code that handles polls must check for both.
+- Code exercise: an exercise built on a Version Block (`type: "CODE_VARIANT"`).
+- Version Block: a region of the instructor's file that holds alternative versions of the same code (`VersionBlock`, rendered by `VersionBlockWidget`).
+- Variant: one version inside a Version Block (`Variant`, with its own `Document` of `kind: "variant"`). Instructors author variants; each student's response to a code exercise is also their own variant.
+- Response: a student's answer to an exercise (`ExerciseResponse`). Responses are grouped automatically when there are enough of them.
+- Simulated response: a fake student response generated for an exercise, e.g. for demos and testing (`SimulatedExerciseResponse`, `/simulate-responses`).
+- Fill-in-the-blank: an old name for a code exercise, still used in the AI grouping prompt in `src/server/group-responses.js`. There is no separate fill-in-the-blank feature.
 
 Important files and classes:
 - The instructor's interface is defined in `pages/instructor.html` and runs `src/client/instructor.js`.
 - The student's interface is defined in `pages/student-page.html` and runs `src/client/student-page.js`.
-- The file `code-editors.js` contains classes that represent the various code editors, including:
+- The file `src/client/code-editors.js` contains classes that represent the various code editors, including:
   - InstructorCodeEditor: which is in charge of broadcasting instructor edits and creating/destroying embedded VersionBlockWidget objects.
-  - VariantCodeEditor: which is in charge of broadcasting instructor edits to variants (which live in side of the VersionBlockWidget).
+  - VariantCodeEditor: which is in charge of broadcasting instructor edits to variants (which live inside of the VersionBlockWidget).
   - StudentCodeEditor: which is in charge of receiving instructor edits, including those that create new version blocks. 
-- The file `cm-version-widget.js` has the code for the VersionBlockWidget class.
+- The file `src/client/cm-version-widget.js` has the code for the VersionBlockWidget class.
 - The activity panel display logic is defined in `src/client/activities-panel.js`.
-- `activities-manager.js` defines an InstructorActivitiesManager and StudentActivitiesManager which both act as a model-controller for activities.
+- `src/client/activities-manager.js` defines an InstructorActivitiesManager and StudentActivitiesManager which both act as a model-controller for activities.
 - The database schema is defined in `src/server/models.js`.
 - The API endpoints live in `src/server/main.js`.
 
-Technical details:
-- Written using Vite, vanilla JS, and Node.
-- Uses SQLite as the database, with the sequelize library.
-- Uses the CodeMirror v6 library on the front end.
-- Uses WebSockets (socket.io) to quickly communicate updates between the instructor and student interfaces.
-- The app is run using `npm run dev`
+Testing a change by hand (there are no automated tests):
+- Run `npm run dev`, then open http://localhost:3000/pages/instructor.html and http://localhost:3000/pages/student-page.html.
+- The instructor page asks for a lecture ID. Enter one that doesn't exist yet, or one created earlier in the same browser (ownership is a UUID in that browser's localStorage). The student page joins with the same lecture ID. The first time, the student page shows a consent modal.
+- In the instructor's settings menu (gear, top-right), turn OFF "Simulate responses" and "Group responses with AI".
+- Check that:
+  - edits in the instructor editor appear in the student editor;
+  - polls can be created, answered, and edited, both free-response and with multiple choices (right-click the editor → create poll);
+  - code exercises can be created, answered, and edited (select lines, right-click → Create exercise).
+- Load tests (`src/scripts/load-test/`) are not run routinely, only after changes to the real-time path. See `src/scripts/load-test/README.md` for how to run them without getting false failures.
+
+Rules for the real-time sync code:
+- The server is the source of truth for documents. It applies an instructor edit before relaying it, relays with `socket.to(room)` (so the sender gets no echo), and answers a rejected edit with `EDIT_REJECTED`, which locks that instructor tab as stale.
+- Only one tab per lecture may edit. A second instructor tab is locked (read-only overlay); for students, the newest tab wins (via BroadcastChannel).
+- Instructor auth goes in the socket handshake (`io({ auth: { userId } })`), not in a message payload. socket.io-client sends buffered messages before it fires `connect`, so after a reconnect any auth sent as a message would arrive after the queued edits, and those edits would be dropped. Every instructor handler on the server is wrapped in `asInstructor(...)`.
+- The server assumes a single Node process (see the note on `LectureSession` in `src/server/models.js`). Don't introduce multiple workers or processes.
