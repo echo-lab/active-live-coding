@@ -5,8 +5,8 @@ Context:
 - The app grew out of an older app. Known leftovers from it were removed in Nov 2026; if you find code that nothing uses, point it out rather than building on it.
 - Instructors can create short exercises for the students, where the student have to enter code or text.
 - Once an instructor marks an active exercise as complete, the app shows a summary on the instructor's screen that aggregates student responses.
-- To create a text-input exercise, the instructor right clicks the editor, selects "create poll," and then enters their question in the popover that appears. Students answer in a similar popover.
-- To create a code exercise, instructors select one or more lines of code in the editor, right click, and then select "Create exercise". This creates a "Version Block", and gives each student their own variant they can edit and submit. Instructors can view student responses in the activities panel, and they can walk through different solutions by adding them as variants in the version block.
+- To create a text-input exercise, the instructor right clicks the editor, selects "Ask question," and then enters their question in the popover that appears. Students answer in a similar popover.
+- To create a code exercise, instructors select one or more lines of code in the editor, right click, and then select "Ask for code". This creates a "Version Block", and gives each student their own variant they can edit and submit. Instructors can view student responses in the activities panel, and they can walk through different solutions by adding them as variants in the version block.
 - The students have a read-only copy of the instructor's editor that updates in real time. The student editor reflects all of the instructor's Version Blocks, including all variants the instructor has authored, as well as their own variant (i.e., the student response to that exercise). 
 - For completed exercises (free-response poll exercises and coding exercises), the instructor can view student responses in the sidebar. When there are enough responses, they are grouped automatically.
 - The app can host multiple lectures at the same time.
@@ -35,14 +35,13 @@ Important files and classes:
 - The database schema is defined in `src/server/models.js`.
 - The API endpoints live in `src/server/main.js`.
 
-Testing a change by hand (there are no automated tests):
-- Run `npm run dev`, then open http://localhost:3000/pages/instructor.html and http://localhost:3000/pages/student-page.html.
-- The instructor page asks for a lecture ID. Enter one that doesn't exist yet, or one created earlier in the same browser (ownership is a UUID in that browser's localStorage). The student page joins with the same lecture ID. The first time, the student page shows a consent modal.
-- In the instructor's settings menu (gear, top-right), turn OFF "Simulate responses" and "Group responses with AI".
-- Check that:
-  - edits in the instructor editor appear in the student editor;
-  - polls can be created, answered, and edited, both free-response and with multiple choices (right-click the editor → create poll);
-  - code exercises can be created, answered, and edited (select lines, right-click → Create exercise).
+Testing:
+- `npm test` (a few seconds): server contract tests (`test/server/`) and unit tests (`test/unit/`). Each test file runs the real server on a throwaway database. Run it after any server or sync change.
+- `npm run e2e` (about 25 s): Playwright smoke tests (`e2e/`) that drive the instructor and student pages in the installed Chrome. They start their own server on port 3100 with a throwaway database, so `npm run dev` can keep running. Run them after any change to exercise flows, the editors, popovers, the activities panel, or files. `run-python.spec.js` needs network access (Pyodide comes from a CDN). A failure leaves a screenshot and a trace in `test-results/` (`npx playwright show-trace <trace.zip>`).
+- When reporting a change as done, say which suites you ran and the result. If something failed, include the output.
+- For visual or UI changes, drive the affected state with Playwright (reuse the helpers in `e2e/fixtures.js`), take screenshots, look at them, and give their paths in your reply. Screenshots are for looking at, not assertions.
+- When to add a test: the sync or server contract changes, a bug showed up in a real lecture (regression test), or a new exercise flow joins the smoke suite. Don't unit-test DOM/CodeMirror UI classes, and don't assert on styling or layout. Tests are disposable: when a feature is redesigned, rewrite or delete its test rather than patching it. Keep `npm test` under ~15 s and `npm run e2e` under ~3 min.
+- By hand: run `npm run dev`, then open http://localhost:3000/pages/instructor.html and http://localhost:3000/pages/student-page.html. The instructor page asks for a lecture ID: enter one that doesn't exist yet, or one created earlier in the same browser (ownership is a UUID in that browser's localStorage). The student page joins with the same ID and shows a consent modal the first time. In the instructor's settings menu (gear, top-right), turn OFF "Simulate responses" and "Group responses with AI".
 - Load tests (`src/scripts/load-test/`) are not run routinely, only after changes to the real-time path. See `src/scripts/load-test/README.md` for how to run them without getting false failures.
 
 Rules for the real-time sync code:

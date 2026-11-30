@@ -36,3 +36,7 @@ src/scripts/load-test/results/*
 *.sln
 *.sw?
 .env
+
+# Playwright (npm run e2e) output
+test-results/
+playwright-report/

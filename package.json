@@ -7,9 +7,11 @@
     "dev": "UV_THREADPOOL_SIZE=64 nodemon src/server/main.js -w src/server",
     "start": "NODE_ENV=production UV_THREADPOOL_SIZE=64 node src/server/main.js",
     "build": "vite build",
-    "test": "node --test --test-timeout=20000 \"test/**/*.test.js\""
+    "test": "node --test --test-timeout=20000 \"test/**/*.test.js\"",
+    "e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "nodemon": "^3.0.1",
     "prompt-sync": "^4.2.0",
     "vite": "^8.0.0"

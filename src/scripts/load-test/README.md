@@ -35,31 +35,32 @@ failing result.
 - **Start the server with `UV_THREADPOOL_SIZE` set**, as `npm run dev` and `npm start` do.
   Running `node src/server/main.js` without it gives SQLite only 4 threads, and the results won't
   match a real lecture. The server prints a warning at startup when it is unset.
-- **`db.sqlite` and `events.sqlite` are relative to the server's working directory.** A server
-  started from another directory uses a separate database.
-- **Run `exercise-fanout-stress.js` from the server's working directory.** It imports `models.js`
-  to count `ExerciseResponse` rows directly. From anywhere else it counts rows in the wrong
-  database and reports a false failure like "1/50".
+- **The scripts and the server must use the same database.** The server uses `db.sqlite` and
+  `events.sqlite` in its working directory, unless `DB_STORAGE` / `EVENTS_DB_STORAGE` point
+  elsewhere. `exercise-fanout-stress.js` imports `models.js` to count `ExerciseResponse` rows
+  directly, so it reads whichever database those settings give *it*. Give it the same absolute
+  `DB_STORAGE` as the server (or, when both use the default, run it from the server's working
+  directory), or it counts rows in the wrong database and reports a false failure like "1/50".
 
 ## Running a separate scratch server
 
 Use this to keep load-test data out of your dev database, or to avoid colliding with a dev
-server already on port 3000:
+server already on port 3000. From the repo root (Vite serves the pages from the working
+directory):
 
-- Make an empty directory and symlink `index.html node_modules package.json pages public src
-  vite.config.js` from the repo into it. Vite's root is the working directory, so without these
-  the pages 404.
-- Start it from that directory with
-  `UV_THREADPOOL_SIZE=64 PORT=3457 OPENAI_API_KEY=dummy-not-used node src/server/main.js`.
-  dotenv reads `.env` from the working directory, and the server won't start without an OpenAI
-  key; a dummy is fine because load tests don't use AI features.
-- Point the scripts at it with `LOAD_TEST_SERVER_URL=http://localhost:3457`, and run them from
-  that same directory (see the `exercise-fanout-stress.js` note above).
+```sh
+export DB_STORAGE=/tmp/alc-load/db.sqlite EVENTS_DB_STORAGE=/tmp/alc-load/events.sqlite
+mkdir -p /tmp/alc-load
+UV_THREADPOOL_SIZE=64 PORT=3457 OPENAI_API_KEY=dummy-not-used node src/server/main.js
+```
 
-## Driving a real browser (optional)
+The server won't start without an OpenAI key; a dummy is fine because load tests don't use AI
+features. In another terminal, export the same `DB_STORAGE` and `EVENTS_DB_STORAGE` (see the
+`exercise-fanout-stress.js` note above) plus `LOAD_TEST_SERVER_URL=http://localhost:3457`, then
+run the scripts. Delete `/tmp/alc-load` when you're done.
 
-Playwright is not a repo dependency. Install `playwright-core` somewhere outside the repo and
-launch the installed Chrome with
-`executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`. Student pages
-show a consent modal on first visit; preset `localStorage.consent_choice` (via `addInitScript`)
-to skip it.
+## Driving a real browser
+
+For browser-level checks, use the Playwright setup in `e2e/` (`npm run e2e`; see
+`e2e/fixtures.js` for opening instructor and student pages with the consent form and instructor
+settings already handled).
