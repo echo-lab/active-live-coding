@@ -925,87 +925,171 @@ export function computeMcqCounts(choices, responses) {
 // adds the breadcrumb header and summary card, and returns the scrolling body for the widget's
 // own content.
 
-// A free-response poll's or code exercise's answers, grouped when groups exist, with a
-// "Grouped · N | All M" toggle between the groups and a flat list. `onAddAsVariant` (code
-// exercises) adds the ⇤ button to each answer.
+// The segmented control above a detail's answers ("Grouped · 4 | All · 24 | Hide"). `segments`
+// are { label, pressed, onClick, pending }: a pending segment is disabled and shows a spinner.
+function buildSegmented(segments) {
+  const toggleEl = el("div", "segmented");
+  toggleEl.setAttribute("role", "group");
+  toggleEl.setAttribute("aria-label", "Show responses");
+  for (const { label, pressed, onClick, pending = false } of segments) {
+    const btn = el("button", "segmented-btn", label);
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", String(pressed));
+    if (pending) {
+      btn.disabled = true;
+      btn.title = "Grouping responses…";
+      btn.append(el("span", "segmented-spinner"));
+    }
+    btn.addEventListener("click", () => { if (!pressed) onClick(); });
+    toggleEl.append(btn);
+  }
+  return toggleEl;
+}
+
+// Answers start hidden while an exercise is live, so a projected screen doesn't reveal them.
+const hiddenNote = (count, noun) => el("div", "responses-hidden-note", `${plural(count, noun)} hidden`);
+
+// A free-response poll's or code exercise's answers. Live: "Hide | Show · N", hidden by default,
+// updating as submissions arrive. Finished: "Grouped · G | All · N | Hide" -- Grouped only when
+// groups exist or are still being generated (then it's disabled with a spinner).
+// `onAddAsVariant` (code exercises) adds the ⇤ button to each answer.
 class ResponsesWidget {
-  constructor({ viewEl, buildChrome, onAddAsVariant = null }) {
+  constructor({ viewEl, buildChrome, onAddAsVariant = null, noun = "response" }) {
     this._viewEl = viewEl;
     this._buildChrome = buildChrome;
     this._onAddAsVariant = onAddAsVariant;
+    this._noun = noun;
     this._ex = null;
     this._groups = null;
-    this._showGrouped = true;
-    this._toggleEl = null;
+    this._groupsPending = false;
+    this._mode = "hidden"; // "hidden" | "all" | "grouped"
+    this._controlsEl = null;
     this._responsesEl = null;
   }
 
-  showSummary(ex, { loading = false, groups = undefined } = {}) {
-    // Re-showing the same exercise keeps the Grouped/All choice; another one starts grouped.
-    if (this._ex?.id !== ex.id) this._showGrouped = true;
+  // `justFinished`: the instructor just ended this exercise -- show all answers right away and,
+  // when the manager will group them (more than 3 responses), mark the groups as pending.
+  showSummary(ex, { justFinished = false } = {}) {
+    const isNew = this._ex?.id !== ex.id;
     this._ex = ex;
-    const body = this._buildChrome(this._viewEl, ex);
-    this._toggleEl = el("div", "segmented");
-    this._toggleEl.setAttribute("role", "group");
-    this._toggleEl.setAttribute("aria-label", "Show responses");
-    this._responsesEl = el("div", "responses-list");
-    body.append(this._toggleEl, this._responsesEl);
-
-    if (loading) {
-      this._toggleEl.hidden = true;
-      this._responsesEl.append(el("div", "summary-loading", "Generating summary…"));
-      return;
+    if (justFinished) {
+      this._groups = null;
+      this._groupsPending = (ex.ExerciseResponses?.length ?? 0) > 3;
+      this._mode = "all";
+    } else if (isNew) {
+      this._groups = ex.summary ? JSON.parse(ex.summary) : null;
+      this._groupsPending = false;
+      this._mode = ex.end_ts == null ? "hidden" : this._hasGroups() ? "grouped" : "all";
+    } else if (!this._groupsPending) {
+      // Same exercise re-shown (e.g. exerciseUpdated): keep the mode, pick up saved groups.
+      this._groups = ex.summary ? JSON.parse(ex.summary) : this._groups;
     }
-    this._groups = groups ?? (ex.summary ? JSON.parse(ex.summary) : null);
+    const body = this._buildChrome(this._viewEl, ex);
+    this._controlsEl = el("div");
+    this._responsesEl = el("div", "responses-list activity-scroll");
+    body.classList.add("activity-view-body--pinned");
+    body.append(this._controlsEl, this._responsesEl);
     this._render();
   }
 
   // The groups for `ex` arrived (null: it isn't grouped). Ignored if another exercise is showing.
+  // Doesn't change the selected tab -- Grouped just becomes clickable.
   updateResponses(ex, groups) {
     if (this._ex?.id !== ex.id || !this._responsesEl) return;
     this._groups = groups;
+    this._groupsPending = false;
+    if (this._mode === "grouped" && !this._hasGroups()) this._mode = "all";
+    this._render();
+  }
+
+  // A response for the shown exercise arrived (or changed).
+  refresh(ex) {
+    if (this._ex?.id !== ex.id || !this._responsesEl) return;
+    this._render();
+  }
+
+  _hasGroups() {
+    return Array.isArray(this._groups) && this._groups.length > 0;
+  }
+
+  _setMode(mode) {
+    this._mode = mode;
     this._render();
   }
 
   _render() {
     const ex = this._ex;
-    const hasGroups = Array.isArray(this._groups) && this._groups.length > 0;
-    this._toggleEl.hidden = !hasGroups;
-    if (hasGroups) {
-      this._toggleEl.replaceChildren(
-        this._segment(`Grouped · ${this._groups.length}`, true),
-        this._segment(`All ${ex.ExerciseResponses?.length ?? 0}`, false),
+    const count = ex.ExerciseResponses?.length ?? 0;
+    const segments = [];
+    if (ex.end_ts == null) {
+      segments.push(
+        { label: "Hide", pressed: this._mode === "hidden", onClick: () => this._setMode("hidden") },
+        { label: `Show · ${count}`, pressed: this._mode !== "hidden", onClick: () => this._setMode("all") },
+      );
+    } else {
+      if (this._groupsPending) {
+        segments.push({ label: "Grouped", pressed: false, pending: true });
+      } else if (this._hasGroups()) {
+        segments.push({ label: `Grouped · ${this._groups.length}`, pressed: this._mode === "grouped", onClick: () => this._setMode("grouped") });
+      }
+      segments.push(
+        { label: `All · ${count}`, pressed: this._mode === "all", onClick: () => this._setMode("all") },
+        { label: "Hide", pressed: this._mode === "hidden", onClick: () => this._setMode("hidden") },
       );
     }
-    this._responsesEl.replaceChildren();
-    renderResponsesEl(this._responsesEl, ex, hasGroups && this._showGrouped ? this._groups : null, this._onAddAsVariant);
-  }
+    this._controlsEl.replaceChildren(buildSegmented(segments));
 
-  _segment(label, grouped) {
-    const btn = el("button", "segmented-btn", label);
-    btn.type = "button";
-    btn.setAttribute("aria-pressed", String(this._showGrouped === grouped));
-    btn.addEventListener("click", () => {
-      if (this._showGrouped === grouped) return;
-      this._showGrouped = grouped;
-      this._render();
-    });
-    return btn;
+    this._responsesEl.replaceChildren();
+    if (this._mode === "hidden") {
+      this._responsesEl.append(hiddenNote(count, this._noun));
+      return;
+    }
+    const groups = this._mode === "grouped" && this._hasGroups() ? this._groups : null;
+    renderResponsesEl(this._responsesEl, ex, groups, this._onAddAsVariant);
   }
 }
 
-// A finished MCQ's result bars (the same ones its editor popover shows).
+// An MCQ's result bars (the same ones its editor popover shows), behind a "Hide | Show · N"
+// toggle: hidden by default while live, shown once finished.
 class McqResultsWidget {
   constructor({ viewEl, buildChrome }) {
     this._viewEl = viewEl;
     this._buildChrome = buildChrome;
+    this._ex = null;
+    this._shown = false;
+    this._controlsEl = null;
+    this._resultsEl = null;
   }
 
-  show(ex) {
+  show(ex, { justFinished = false } = {}) {
+    if (justFinished) this._shown = true;
+    else if (this._ex?.id !== ex.id) this._shown = ex.end_ts != null;
+    this._ex = ex;
     const body = this._buildChrome(this._viewEl, ex);
+    this._controlsEl = el("div");
+    this._resultsEl = el("div", "activity-scroll");
+    body.classList.add("activity-view-body--pinned");
+    body.append(this._controlsEl, this._resultsEl);
+    this._render();
+  }
+
+  refresh(ex) {
+    if (this._ex?.id !== ex.id || !this._resultsEl) return;
+    this._render();
+  }
+
+  _render() {
+    const ex = this._ex;
     const choices = ex.default_answer ? JSON.parse(ex.default_answer) : [];
     const { counts, total } = computeMcqCounts(choices, ex.ExerciseResponses ?? []);
-    PollMcqBuilder.buildResults(body, choices, counts, total);
+    const setShown = (shown) => { this._shown = shown; this._render(); };
+    this._controlsEl.replaceChildren(buildSegmented([
+      { label: "Hide", pressed: !this._shown, onClick: () => setShown(false) },
+      { label: `Show · ${total}`, pressed: this._shown, onClick: () => setShown(true) },
+    ]));
+    this._resultsEl.replaceChildren();
+    if (this._shown) PollMcqBuilder.buildResults(this._resultsEl, choices, counts, total);
+    else this._resultsEl.append(hiddenNote(total, "response"));
   }
 }
 
@@ -1068,7 +1152,7 @@ export class InstructorActivitiesPanel {
 
     const buildChrome = (viewEl, ex) => this._buildChrome(viewEl, ex);
     this.pollWidget = new ResponsesWidget({ viewEl: this.views.poll, buildChrome });
-    this.codeWidget = new ResponsesWidget({ viewEl: this.views["code-exercise"], buildChrome, onAddAsVariant: addResponseAsVariant });
+    this.codeWidget = new ResponsesWidget({ viewEl: this.views["code-exercise"], buildChrome, onAddAsVariant: addResponseAsVariant, noun: "submission" });
     this.mcqWidget = new McqResultsWidget({ viewEl: this.views.mcq, buildChrome });
     document.querySelector("#activities-list-close").addEventListener("click", () => this.close());
 
@@ -1089,9 +1173,9 @@ export class InstructorActivitiesPanel {
     this.manager.addEventListener("exerciseFinished", ({ detail: { exercise } }) => {
       this._renderList();
       if (isPollType(exercise)) {
-        this._openFinished(exercise, { loading: exercise.type === "POLL", showPanel: true });
+        this._openFinished(exercise, { justFinished: true, showPanel: true });
       } else {
-        this.showDetail(exercise, { loading: true });
+        this.showDetail(exercise, { justFinished: true });
       }
     });
 
@@ -1109,7 +1193,12 @@ export class InstructorActivitiesPanel {
     this.manager.addEventListener("responseReceived", ({ detail: { exercise, responseCount } }) => {
       if (this._activePopover.isOpenFor(exercise.id)) this._activePopover.updateResponseCount(responseCount);
       this._renderList();
-      if (this._detailId === exercise.id) this._refreshDetailMeta(exercise);
+      if (this._detailId === exercise.id) {
+        this._refreshDetailMeta(exercise);
+        if (this._view === "code-exercise") this.codeWidget.refresh(exercise);
+        else if (this._view === "poll") this.pollWidget.refresh(exercise);
+        else if (this._view === "mcq") this.mcqWidget.refresh(exercise);
+      }
     });
 
     this.manager.addEventListener("exerciseUpdated", ({ detail: { exercise } }) => {
@@ -1187,28 +1276,26 @@ export class InstructorActivitiesPanel {
     this.showDetail(ex);
   }
 
-  // Shows an exercise's detail in the panel (opening the panel): a code
-  // exercise's submissions, a finished poll's answers or MCQ results, or -- for a live poll, whose
-  // answers are in its popover -- just the summary card and a note.
-  showDetail(ex, { loading = false } = {}) {
+  // Shows an exercise's detail in the panel (opening the panel): a code exercise's submissions, a
+  // poll's answers or an MCQ's results (hidden by default while live), or -- for a live poll
+  // whose code was removed -- just the summary card and a note. `justFinished`: the instructor
+  // just ended it (see ResponsesWidget.showSummary).
+  showDetail(ex, { justFinished = false } = {}) {
     this.openPanel();
     this._detailId = ex.id;
     if (ex.type === "CODE_VARIANT") {
       this.manager.notifyCodeSummaryDisplayed(ex.id);
-      this.codeWidget.showSummary(ex, { loading });
+      this.codeWidget.showSummary(ex, { justFinished });
       this._showView("code-exercise");
-    } else if (ex.end_ts == null) {
+    } else if (ex.end_ts == null && isAnchorDeleted(ex)) {
       const body = this._buildChrome(this.views.note, ex);
-      const note = isAnchorDeleted(ex)
-        ? "This code was removed — showing the snapshot."
-        : "Answers appear in the popover while the poll is live.";
-      body.append(el("p", "activity-detail-note", note));
+      body.append(el("p", "activity-detail-note", "This code was removed — showing the snapshot."));
       this._showView("note");
     } else if (ex.type === "POLL_MCQ") {
-      this.mcqWidget.show(ex);
+      this.mcqWidget.show(ex, { justFinished });
       this._showView("mcq");
     } else {
-      this.pollWidget.showSummary(ex, { loading });
+      this.pollWidget.showSummary(ex, { justFinished });
       this._showView("poll");
     }
   }
@@ -1255,12 +1342,12 @@ export class InstructorActivitiesPanel {
   // Scrolls the anchored code into view, then opens the stage-3 review popover -- skipped when
   // the anchor's gone, since the historical tab already shows its own copy of this popover.
   // `showPanel` also shows its detail in the sidebar (opening the panel).
-  _openFinished(ex, { loading = false, showPanel = false } = {}) {
+  _openFinished(ex, { justFinished = false, showPanel = false } = {}) {
     if (!isAnchorDeleted(ex)) {
       this._scrollToExercise?.(ex);
       this._openCompletePopover(ex);
     }
-    if (showPanel) this.showDetail(ex, { loading });
+    if (showPanel) this.showDetail(ex, { justFinished });
   }
 
   // Called by the complete popover when it closes itself (e.g. via its own "x"). If the sidebar

@@ -26,6 +26,7 @@ export default defineConfig({
       OPENAI_API_KEY: "dummy-not-used-in-tests",
       UV_THREADPOOL_SIZE: "64",
       NODE_ENV: "development",
+      VITE_HMR_PORT: "24679",
     },
   },
 });

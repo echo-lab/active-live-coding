@@ -17,11 +17,18 @@ test("code exercise: student submits a variant, instructor adds it as a variant"
   await expect(answerEditor(studentBlock)).toContainText("return x");
   await submitCodeAnswer(student, studentBlock, "def double(x):\n    return x * 2");
 
-  // The instructor sees the submission come in, then finishes the exercise.
+  // The instructor sees the submission come in. While live, the panel hides it until asked.
   await expect(block.locator(".cm-version-block-response-count")).toContainText("1 responses");
-  await block.getByRole("button", { name: "finish exercise" }).click();
-
   const responses = instructor.locator("#activities-code-exercise");
+  await instructor.locator("#open-activities-panel").click();
+  await instructor.locator(".activity-row", { hasText: "def double(x):" }).click();
+  await expect(responses).toBeVisible();
+  await expect(responses.locator(".summary-response")).toHaveCount(0);
+  await responses.getByRole("button", { name: "Show · 1" }).click();
+  await expect(responses.locator(".summary-response")).toHaveCount(1);
+
+  // Finishing shows all the submissions.
+  await block.getByRole("button", { name: "finish exercise" }).click();
   await expect(responses).toBeVisible();
   await expect(responses.locator(".summary-response")).toHaveCount(1);
   await expect(responses.locator(".summary-response")).toContainText("return x * 2");

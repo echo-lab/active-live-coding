@@ -224,7 +224,7 @@ span.sep {
 }
 
 #code-tabs .code-tab:first-of-type {
-  border-radius: 5px 0px 0px 0px;
+  border-radius: 0px 0px 0px 0px;
 }
 
 .code-tab.selected {
@@ -2104,17 +2104,17 @@ td {
   /* Contribute no height of its own to the grid's rows: long contents scroll inside. */
   contain: size;
   border: solid 1px var(--border);
-  border-radius: 0 15px 15px 0; /* only the outer right corners */
+  border-radius: 0 10px 10px 0; /* only the outer right corners */
 }
 
 /* While the activities panel is collapsed, the editor's right edge is the layout's outer edge,
    so round its right corners too. */
 .parent-container.collapsed #code-tabs {
-  border-radius: 5px 15px 0 0;
+  border-radius: 0px 10px 0 0;
 }
 
 .parent-container.collapsed #output-container {
-  border-radius: 0 0 15px 15px;
+  border-radius: 0 0 10px 0px;
 }
 
 /* Vertical gutter / resizer bar */
