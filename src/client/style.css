@@ -898,11 +898,6 @@ td {
   cursor: pointer;
 }
 
-/* The first action takes the leftover space before it, so the actions sit flush right. */
-.answer-display-label + .answer-display-action-btn {
-  margin-left: auto;
-}
-
 .answer-display-action-btn:hover {
   background: #eaeaff;
 }

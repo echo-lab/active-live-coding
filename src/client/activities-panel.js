@@ -26,12 +26,7 @@ export function createAnswerDisplay(answer, exerciseType, { label = "Your submis
   const header = document.createElement("div");
   header.className = "answer-display-header";
 
-  const labelEl = document.createElement("span");
-  labelEl.className = "answer-display-label";
-  labelEl.textContent = label;
-  header.appendChild(labelEl);
-
-  // Actions sit after the label, pushed flush right (see .answer-display-action-btn).
+  // Actions sit right after the label, on the left side of the header.
   headerActions.forEach(({ label: btnLabel, title, onClick }) => {
     const btn = document.createElement("button");
     btn.className = "answer-display-action-btn";
@@ -40,6 +35,12 @@ export function createAnswerDisplay(answer, exerciseType, { label = "Your submis
     btn.addEventListener("click", onClick);
     header.appendChild(btn);
   });
+
+  const labelEl = document.createElement("span");
+  labelEl.className = "answer-display-label";
+  labelEl.textContent = label;
+  header.appendChild(labelEl);
+
 
   const content = document.createElement("div");
   content.className = "answer-display-content";
