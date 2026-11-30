@@ -507,6 +507,7 @@ export class StudentWorkspace extends Workspace {
     // A newly shown editor couldn't measure while hidden -- have it recheck its edge bars.
     this.addEventListener("activechange", ({ detail: { editor } }) => {
       editor?.view?.dispatch({ effects: refreshAwarenessEffect.of(null) });
+      this._updateFileInstructorMarks();
     });
 
     if (socket) {
@@ -655,13 +656,20 @@ export class StudentWorkspace extends Workspace {
   // editor recheck its edge bars.
   _updateInstructorMarkers() {
     const active = this._awarenessActive();
-    const id = active ? (this.lastInstructorView?.activeFileId ?? null) : null;
-    this.tree.setInstructorFile(INSTRUCTOR_AWARENESS.markInstructorFile.tree ? id : null);
-    this.tabs.setInstructorFile(INSTRUCTOR_AWARENESS.markInstructorFile.tab ? id : null);
+    this._updateFileInstructorMarks();
     for (const widget of this._studentWidgets()) {
       widget.setInstructorVariant(active ? this._instructorVariantFor(widget) : null);
     }
     for (const editor of this.editors.values()) editor.view?.dispatch({ effects: refreshAwarenessEffect.of(null) });
+  }
+
+  // The tree (and its stand-in, the file browser toggle) and the tabs only mark the instructor's
+  // file when it isn't the one the student is looking at.
+  _updateFileInstructorMarks() {
+    const id = this._awarenessActive() ? (this.lastInstructorView?.activeFileId ?? null) : null;
+    const markedId = id !== this.activeId ? id : null;
+    this.tree.setInstructorFile(INSTRUCTOR_AWARENESS.markInstructorFile.tree ? markedId : null);
+    this.tabs.setInstructorFile(INSTRUCTOR_AWARENESS.markInstructorFile.tab ? markedId : null);
   }
 
   _onInstructorView({ openFileIds, activeFileId, selectedVariants = {} }) {
