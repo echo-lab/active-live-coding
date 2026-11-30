@@ -1320,6 +1320,45 @@ td {
   background: #e8e8f8;
 }
 
+/* Student's Submit/Resubmit button. Quiet (outlined) once the current answer is submitted;
+   solid green with a soft pulsing ring while there is something unsubmitted. */
+.cm-version-block-btn.cm-version-block-submit-answer {
+  color: var(--done);
+  border-color: var(--done);
+  background: #fff;
+  font-weight: 600;
+}
+
+.cm-version-block-btn.cm-version-block-submit-answer:hover {
+  background: var(--done-bg);
+}
+
+.cm-version-block-btn.cm-version-block-submit-answer:disabled {
+  cursor: default;
+  background: #fff;
+}
+
+.cm-version-block-btn.cm-version-block-submit-answer.needs-submit {
+  /* color: #fff;
+  background: var(--done); */
+  animation: cm-submit-pulse 1.8s ease-in-out infinite;
+}
+
+.cm-version-block-btn.cm-version-block-submit-answer.needs-submit:hover {
+  background: #256628;
+}
+
+@keyframes cm-submit-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(46 125 50 / 0%); }
+  50%      { box-shadow: 0 0 0 4px rgb(46 125 50 / 35%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-version-block-btn.cm-version-block-submit-answer.needs-submit {
+    animation: none;
+  }
+}
+
 .cm-version-block-hash {
   color: #888;
   font-weight: bold;
@@ -1371,6 +1410,11 @@ td {
 .cm-version-block-widget.exercise-open .cm-version-block-toolbar{
   /* animation: cm-version-block-toolbar-flash 2.0s ease-in-out infinite; */
   background-color: #fff7ad;
+}
+
+/* The student's submitted answer is up to date: nothing left to do. */
+.cm-version-block-widget.exercise-open.answer-submitted .cm-version-block-toolbar {
+  background-color: #cae8c0;
 }
 
 /* Brief attention-getting pulse when a new variant tab is added (via the toolbar "+" or the

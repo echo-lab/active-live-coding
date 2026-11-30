@@ -65,6 +65,8 @@ export class StudentVersionBlockWidget extends WidgetType {
     this._studentTabEl = null;
     this._studentTabSelected = false;
     this._submitBtn = null;
+    this._submittedAnswer = null; // last answer the server accepted (null = never submitted)
+    this._submitStatus = null;    // transient button label ("Submitting…", "Submitted!")
 
     // shape: {id, name, code, docVersion, el, editor}
     this.variants = variants.map(v => ({ ...v, ...this._makeVariantFollowingEditor(v) }));
@@ -218,9 +220,17 @@ export class StudentVersionBlockWidget extends WidgetType {
   }
 
   // "Submit" only shows during an active exercise, while the student is looking at their answer.
+  // It pulses while the answer has never been submitted or has changed since the last submission.
   _syncSubmitBtn() {
-    if (!this._submitBtn) return;
-    this._submitBtn.hidden = !this._studentAnswerEl || this._exerciseReadOnly || !this._studentTabSelected;
+    const btn = this._submitBtn;
+    if (!btn) return;
+    btn.hidden = !this._studentAnswerEl || this._exerciseReadOnly || !this._studentTabSelected;
+    btn.textContent = this._submitStatus ?? (this._submittedAnswer == null ? "Submit" : "Resubmit");
+    const unsubmitted = this._studentAnswerView != null
+      && this._studentAnswerView.state.doc.toString() !== this._submittedAnswer;
+    btn.classList.toggle("needs-submit", !btn.hidden && !btn.disabled && !this._submitStatus && unsubmitted);
+    // Toolbar turns green while the submitted answer is up to date (yellow otherwise; see style.css).
+    this.variantContainer?.classList.toggle("answer-submitted", this._submittedAnswer != null && !unsubmitted);
   }
 
   // Puts the cursor in the student's answer (e.g. a new exercise while they were following). If
@@ -259,6 +269,7 @@ export class StudentVersionBlockWidget extends WidgetType {
     this._exerciseReadOnly = readOnly;
 
     const priorAnswer = exercise.ExerciseResponses?.[0]?.answer;
+    this._submittedAnswer = priorAnswer ?? null;
     const initialDoc = priorAnswer ?? exercise.default_answer ?? "";
 
     const el = document.createElement("div");
@@ -282,6 +293,7 @@ export class StudentVersionBlockWidget extends WidgetType {
               hasStarted = true;
               recordEvent(EVENT_TYPES.STUDENT_START_EXERCISE, { exerciseId: exercise.id });
             }
+            this._syncSubmitBtn();
           }),
           ...(readOnly ? [EditorView.editable.of(false), EditorState.readOnly.of(true)] : []),
         ],
@@ -312,7 +324,6 @@ export class StudentVersionBlockWidget extends WidgetType {
       this.variantContainer.appendChild(el);
       this.tabsContainer.appendChild(tab);
       if (!readOnly) {
-        if (priorAnswer) this._submitBtn.textContent = "Resubmit";
         this.variantContainer.classList.add("exercise-open");
       }
       if (select) this._selectStudentTab();
@@ -335,6 +346,7 @@ export class StudentVersionBlockWidget extends WidgetType {
     if (this._submitBtn) {
       this._submitBtn.hidden = true;
       this._submitBtn.disabled = true;
+      this._submitBtn.classList.remove("needs-submit");
     }
     if (this._studentAnswerView) {
       this._studentAnswerView.dispatch({
@@ -348,18 +360,23 @@ export class StudentVersionBlockWidget extends WidgetType {
     if (!this._activitiesManager || !this._exerciseId) return;
     const answer = this._studentAnswerView.state.doc.toString();
     this._submitBtn.disabled = true;
-    this._submitBtn.textContent = "Submitting…";
+    this._submitStatus = "Submitting…";
+    this._syncSubmitBtn();
     try {
       await this._activitiesManager.submitResponse({ exerciseId: this._exerciseId, answer });
-      this._submitBtn.textContent = "Submitted!";
+      this._submittedAnswer = answer;
+      this._submitStatus = "Submitted!";
+      this._syncSubmitBtn();
       setTimeout(() => {
-        this._submitBtn.disabled = false;
-        this._submitBtn.textContent = "Resubmit";
+        this._submitStatus = null;
+        if (!this._exerciseReadOnly) this._submitBtn.disabled = false;
+        this._syncSubmitBtn();
       }, 1500);
     } catch (err) {
       console.error("Failed to submit answer:", err);
+      this._submitStatus = null;
       this._submitBtn.disabled = false;
-      this._submitBtn.textContent = "Submit";
+      this._syncSubmitBtn();
     }
   }
 
