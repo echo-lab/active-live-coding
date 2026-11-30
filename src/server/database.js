@@ -5,7 +5,8 @@ const BUSY_TIMEOUT_MS = 5000;
 
 export const db = new Sequelize({
   dialect: "sqlite",
-  storage: "db.sqlite",
+  // Relative to the working directory. Tests point this at a throwaway file (see test/helpers/server.js).
+  storage: process.env.DB_STORAGE ?? "db.sqlite",
   // The following is necessary to prevent deadlock in certain situations! Ugh!
   // See: https://github.com/sequelize/sequelize/issues/10304
   transactionType: Sequelize.Transaction.TYPES.IMMEDIATE,

@@ -82,6 +82,7 @@ export class InstructorActivitiesManager extends EventTarget {
     const res = await fetch("/exercise", {
       body: JSON.stringify({
         lectureId: this.sessionNumber,
+        userId: this.userId,
         type: "POLL",
         instructions,
         instructor_code,
@@ -133,6 +134,7 @@ export class InstructorActivitiesManager extends EventTarget {
     const res = await fetch("/exercise", {
       body: JSON.stringify({
         lectureId: this.sessionNumber,
+        userId: this.userId,
         type: "POLL_MCQ",
         instructions,
         default_answer,
@@ -199,6 +201,7 @@ export class InstructorActivitiesManager extends EventTarget {
     const res = await fetch("/exercise", {
       body: JSON.stringify({
         lectureId: this.sessionNumber,
+        userId: this.userId,
         type: "CODE_VARIANT",
         default_answer,
         instructor_code,
@@ -274,7 +277,7 @@ export class InstructorActivitiesManager extends EventTarget {
     const ex = this.exercises.find((e) => e.id === id);
     if (!ex) return;
     const res = await fetch("/exercise/finish", {
-      body: JSON.stringify({ exerciseId: ex.id }),
+      body: JSON.stringify({ exerciseId: ex.id, userId: this.userId }),
       ...POST_JSON_REQUEST,
     }).then((r) => r.json());
     if (res.error) { alert(res.error); return; }

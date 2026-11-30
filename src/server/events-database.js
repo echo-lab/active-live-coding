@@ -5,7 +5,7 @@ const BUSY_TIMEOUT_MS = 5000;
 
 export const eventsDb = new Sequelize({
   dialect: "sqlite",
-  storage: "events.sqlite",
+  storage: process.env.EVENTS_DB_STORAGE ?? "events.sqlite",
   transactionType: Sequelize.Transaction.TYPES.IMMEDIATE,
   logging: false,
 });

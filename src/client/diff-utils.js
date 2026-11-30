@@ -22,12 +22,14 @@ export function computeLineDiff(origLines, newLines) {
     if (i < m && j < n && origLines[i] === newLines[j]) {
       result.push({ type: "unchanged", line: newLines[j] });
       i++; j++;
-    } else if (j < n && (i >= m || dp[i][j + 1] >= dp[i + 1][j])) {
-      result.push({ type: "added", line: newLines[j] });
-      j++;
-    } else {
+    } else if (i < m && (j >= n || dp[i + 1][j] >= dp[i][j + 1])) {
+      // On a tie, emit the removal first, so a changed line comes out as [removed, added] -- the
+      // order toGutterState relies on to show it as "modified".
       result.push({ type: "removed", line: origLines[i] });
       i++;
+    } else {
+      result.push({ type: "added", line: newLines[j] });
+      j++;
     }
   }
 
@@ -56,26 +58,31 @@ export function computeLineDiff(origLines, newLines) {
 }
 
 // Converts computeLineDiff output to per-current-line status + deletion markers,
-// suitable for CodeMirror gutter annotations. "added" lines immediately following
-// a removal are reclassified as "modified".
+// suitable for CodeMirror gutter annotations. Each "added" line that replaces a line
+// removed just before it is reclassified as "modified"; removed lines left over (more
+// removed than added) get a deletion marker before the next line.
 export function toGutterState(diff) {
   const status = [];
   const deletionsBefore = new Set();
-  let pendingDeletion = false;
+  let pendingDeletions = 0;
   let currentIdx = 0;
   for (const entry of diff) {
     if (entry.type === "removed") {
-      pendingDeletion = true;
+      pendingDeletions++;
     } else if (entry.type === "added") {
-      status.push(pendingDeletion ? "modified" : "added");
-      pendingDeletion = false;
+      if (pendingDeletions > 0) {
+        status.push("modified");
+        pendingDeletions--;
+      } else {
+        status.push("added");
+      }
       currentIdx++;
     } else {
-      if (pendingDeletion) { deletionsBefore.add(currentIdx); pendingDeletion = false; }
+      if (pendingDeletions > 0) { deletionsBefore.add(currentIdx); pendingDeletions = 0; }
       status.push("same");
       currentIdx++;
     }
   }
-  if (pendingDeletion) deletionsBefore.add(currentIdx);
+  if (pendingDeletions > 0) deletionsBefore.add(currentIdx);
   return { status, deletionsBefore };
 }

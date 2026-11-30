@@ -24,7 +24,7 @@ import {
   clearPollHover,
 } from "./cm-poll-marker.js";
 import { showPollPopoverEffect, hidePollPopoverEffect, pollPopoverExtensions } from "./cm-poll-popover.js";
-import { GET_JSON_REQUEST, POST_JSON_REQUEST } from "./utils.js";
+import { GET_JSON_REQUEST, POST_JSON_REQUEST, getUserID } from "./utils.js";
 import { SOCKET_MESSAGE_TYPE } from "../shared-constants.js";
 import { keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
@@ -791,7 +791,7 @@ export class InstructorCodeEditor {
       const lineTo = state.doc.lineAt(Math.min(to, state.doc.length - 1)).to;
       const currentDocVersion = this.getDocVersion();
       const res = await fetch("/version-block", {
-        body: JSON.stringify({ lectureId: this.sessionNumber, fileId: this.fileId, anchor_pos: from, docVersion: currentDocVersion, variantCode }),
+        body: JSON.stringify({ lectureId: this.sessionNumber, userId: getUserID(), fileId: this.fileId, anchor_pos: from, docVersion: currentDocVersion, variantCode }),
         ...POST_JSON_REQUEST,
       });
       const { versionBlockId, variantId, error } = await res.json();
@@ -833,7 +833,7 @@ export class InstructorCodeEditor {
       const res = await fetch(`/version-block/${versionBlockId}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(before ?? {}),
+        body: JSON.stringify({ ...before, userId: getUserID() }),
       });
       const { ok, error, finishedExerciseId: id } = await res.json();
       if (!ok || error) { console.error("Failed to dissolve version block:", error); return null; }

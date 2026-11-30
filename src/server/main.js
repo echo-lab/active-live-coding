@@ -200,12 +200,14 @@ app.get("/doc/:docId", async (req, res) => {
 
 // MARK: Create version block
 app.post("/version-block", async (req, res) => {
-  const { lectureId, fileId, anchor_pos, docVersion, variantCode } = req.body;
+  const { lectureId, userId, fileId, anchor_pos, docVersion, variantCode } = req.body;
   if (lectureId == null || fileId == null || anchor_pos == null || docVersion == null || variantCode == null) {
     return res.json({ error: "lectureId, fileId, anchor_pos, docVersion, and variantCode are required" });
   }
 
   try {
+    const denied = await checkInstructor(lectureId, userId);
+    if (denied) return res.json(denied);
     let response = await db.transaction(async (t) => {
       const file = await Document.findOne({ where: { id: fileId, LectureSessionId: lectureId, kind: "file" }, transaction: t });
       if (!file) return { error: `File #${fileId} not found in session #${lectureId}` };
@@ -237,9 +239,14 @@ app.post("/version-block", async (req, res) => {
 // and the file's version. Stored so the "historical view" can show the block exactly as it looked
 // right before deletion without replaying any history.
 app.delete("/version-block/:id", async (req, res) => {
-  const { doc, pos, docVersion } = req.body ?? {};
+  const { doc, pos, docVersion, userId } = req.body ?? {};
 
   try {
+    const found = await VersionBlock.findByPk(req.params.id, { attributes: ["LectureSessionId"] });
+    if (!found) return res.json({ error: "Not found" });
+    const denied = await checkInstructor(found.LectureSessionId, userId);
+    if (denied) return res.json(denied);
+
     const result = await db.transaction(async (t) => {
       const block = await VersionBlock.findByPk(req.params.id, { transaction: t });
       if (!block) return { error: "Not found" };
@@ -307,6 +314,15 @@ function lectureInstructorId(lectureId) {
     lectureInstructorIds.set(lectureId, p);
   }
   return p;
+}
+
+// For routes that change a lecture but (unlike getInstructorLecture's callers) are still allowed
+// once it has ended: returns null if `userId` is the lecture's instructor, else an {error} to send.
+// Uses the same cached lookup as the socket handlers, so it's a DB read at most once per lecture.
+async function checkInstructor(lectureId, userId) {
+  const instructorId = await lectureInstructorId(Number(lectureId));
+  if (!userId || instructorId == null || instructorId !== userId) return { error: "Unauthorized" };
+  return null;
 }
 
 function liveFiles(lectureId, transaction) {
@@ -478,9 +494,14 @@ app.post("/files/delete", async (req, res) => {
 // MARK: Variant CRUD
 
 app.post("/variant", async (req, res) => {
-  const { versionBlockId, name } = req.body;
+  const { versionBlockId, name, userId } = req.body;
   if (versionBlockId == null || !name) return res.json({ error: "versionBlockId and name are required" });
   try {
+    const found = await VersionBlock.findByPk(versionBlockId, { attributes: ["LectureSessionId"] });
+    if (!found) return res.json({ error: `VersionBlock #${versionBlockId} not found` });
+    const denied = await checkInstructor(found.LectureSessionId, userId);
+    if (denied) return res.json(denied);
+
     const result = await db.transaction(async (t) => {
       const block = await VersionBlock.findByPk(versionBlockId, { transaction: t });
       if (!block) return { error: `VersionBlock #${versionBlockId} not found` };
@@ -497,12 +518,19 @@ app.post("/variant", async (req, res) => {
   }
 });
 
+// The variant with this id, if `userId` is its lecture's instructor: {variant} or {error}.
+async function findInstructorVariant(variantId, userId) {
+  const variant = await Variant.findByPk(variantId, { include: [{ model: VersionBlock, attributes: ["LectureSessionId"] }] });
+  if (!variant) return { error: "Variant not found" };
+  return (await checkInstructor(variant.VersionBlock.LectureSessionId, userId)) ?? { variant };
+}
+
 app.patch("/variant/:id", async (req, res) => {
-  const { name } = req.body;
+  const { name, userId } = req.body;
   if (!name) return res.json({ error: "name is required" });
   try {
-    const variant = await Variant.findByPk(req.params.id);
-    if (!variant) return res.json({ error: "Variant not found" });
+    const { variant, error } = await findInstructorVariant(req.params.id, userId);
+    if (error) return res.json({ error });
     await variant.update({ name });
     res.json({ ok: true });
   } catch (error) {
@@ -512,6 +540,8 @@ app.patch("/variant/:id", async (req, res) => {
 
 app.delete("/variant/:id", async (req, res) => {
   try {
+    const { error } = await findInstructorVariant(req.params.id, req.body?.userId);
+    if (error) return res.json({ error });
     const result = await db.transaction(async (t) => {
       const variant = await Variant.findByPk(req.params.id, { transaction: t });
       if (!variant) return { error: "Variant not found" };
@@ -534,11 +564,11 @@ app.delete("/variant/:id", async (req, res) => {
 
 // Server-side full replace of a variant's code (e.g. seeding a new variant with a student's answer).
 app.put("/variant/:id/code", async (req, res) => {
-  const { code } = req.body;
+  const { code, userId } = req.body;
   if (code == null) return res.json({ error: "code is required" });
   try {
-    const variant = await Variant.findByPk(req.params.id);
-    if (!variant) return res.json({ error: "Variant not found" });
+    const { variant, error } = await findInstructorVariant(req.params.id, userId);
+    if (error) return res.json({ error });
     const docVersion = await setContent(await resolveVariantDoc(variant.id), code);
     res.json({ ok: true, docVersion });
   } catch (error) {
@@ -751,6 +781,7 @@ const EXERCISE_DELETED_ERROR = "This exercise was deleted";
 app.post("/exercise", async (req, res) => {
   const {
     lectureId,
+    userId,
     type,
     instructions,
     instructor_code,
@@ -768,6 +799,8 @@ app.post("/exercise", async (req, res) => {
     return res.json({ error: "lectureId and type are required" });
 
   try {
+    const denied = await checkInstructor(lectureId, userId);
+    if (denied) return res.json(denied);
     let response = await db.transaction(async (t) => {
       let lecture = await LectureSession.findByPk(lectureId, {
         transaction: t,
@@ -917,10 +950,15 @@ app.post("/exercise/delete", async (req, res) => {
 // Finish an exercise (sets end timestamp).
 // TODO: gather student responses and generate an automatic summary.
 app.post("/exercise/finish", async (req, res) => {
-  const { exerciseId } = req.body;
+  const { exerciseId, userId } = req.body;
   if (!exerciseId) return res.json({ error: "exerciseId is required" });
 
   try {
+    const found = await ClassExercise.findByPk(exerciseId, { attributes: ["LectureSessionId"] });
+    if (!found) return res.json({ error: `Exercise #${exerciseId} not found` });
+    const denied = await checkInstructor(found.LectureSessionId, userId);
+    if (denied) return res.json(denied);
+
     let response = await db.transaction(async (t) => {
       let exercise = await ClassExercise.findByPk(exerciseId, {
         transaction: t,

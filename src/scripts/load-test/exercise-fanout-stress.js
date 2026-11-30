@@ -31,9 +31,10 @@ function usage() {
     [--call-finish-and-summary] [--session-name <name>] [--server <url>]`);
 }
 
-async function createPollExercise({ serverUrl, sessionNumber }) {
+async function createPollExercise({ serverUrl, sessionNumber, userId }) {
   const result = await timedPost(`${serverUrl}/exercise`, {
     lectureId: sessionNumber,
+    userId,
     type: "POLL",
     instructions: "Load-test poll: what does this function return?",
   });
@@ -44,10 +45,11 @@ async function createPollExercise({ serverUrl, sessionNumber }) {
 // Mirrors the two-step flow in code-editors.js (createNewVersionBlock) + activities-manager.js
 // (createCodeVariantExercise): POST /version-block, emit VERSION_BLOCK_CREATED, then
 // POST /exercise with type: CODE_VARIANT, emit EXERCISE_CREATED.
-async function createCodeExercise({ serverUrl, sessionNumber, fileId, instructorSocket }) {
+async function createCodeExercise({ serverUrl, sessionNumber, userId, fileId, instructorSocket }) {
   const seedCode = "def solve(x):\n    pass  # TODO";
   const vb = await timedPost(`${serverUrl}/version-block`, {
     lectureId: sessionNumber,
+    userId,
     fileId,
     anchor_pos: 0,
     docVersion: 0,
@@ -66,6 +68,7 @@ async function createCodeExercise({ serverUrl, sessionNumber, fileId, instructor
 
   const result = await timedPost(`${serverUrl}/exercise`, {
     lectureId: sessionNumber,
+    userId,
     type: "CODE_VARIANT",
     instructor_code: seedCode,
     default_answer: seedCode,
@@ -115,8 +118,8 @@ async function main() {
   console.log(`Creating ${exerciseType} exercise...`);
   const { exerciseId, exercise, versionBlockId } =
     exerciseType === "poll"
-      ? await createPollExercise({ serverUrl, sessionNumber: lecture.sessionNumber })
-      : await createCodeExercise({ serverUrl, sessionNumber: lecture.sessionNumber, fileId: lecture.fileId, instructorSocket });
+      ? await createPollExercise({ serverUrl, sessionNumber: lecture.sessionNumber, userId: lecture.userId })
+      : await createCodeExercise({ serverUrl, sessionNumber: lecture.sessionNumber, userId: lecture.userId, fileId: lecture.fileId, instructorSocket });
 
   const creationSentAt = performance.now();
   instructorSocket.emit(SOCKET_MESSAGE_TYPE.EXERCISE_CREATED, { sessionNumber: lecture.sessionNumber, exercise });
@@ -163,7 +166,7 @@ async function main() {
   let summaryResult = null;
   if (callFinishAndSummary) {
     console.warn("\n--call-finish-and-summary: this will make ONE real OpenAI API call (POST /exercise/summary).");
-    const finish = await timedPost(`${serverUrl}/exercise/finish`, { exerciseId });
+    const finish = await timedPost(`${serverUrl}/exercise/finish`, { exerciseId, userId: lecture.userId });
     if (!finish.ok) throw new Error(`Failed to finish exercise: ${finish.json?.error ?? finish.error}`);
     instructorSocket.emit(SOCKET_MESSAGE_TYPE.EXERCISE_FINISHED, { sessionNumber: lecture.sessionNumber, exerciseId });
 

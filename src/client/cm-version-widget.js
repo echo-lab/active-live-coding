@@ -7,7 +7,7 @@ import { indentUnit } from "@codemirror/language";
 import { VariantCodeEditor, VariantCodeFollowingEditor, ReviewCodeEditor } from "./code-editors.js";
 import { followInstructorExtensions, setInstructorSelection } from "./cm-extensions.js";
 import { EVENT_TYPES, SOCKET_MESSAGE_TYPE } from "../shared-constants.js";
-import { POST_JSON_REQUEST, PATCH_JSON_REQUEST, PUT_JSON_REQUEST } from "./utils.js";
+import { POST_JSON_REQUEST, PATCH_JSON_REQUEST, PUT_JSON_REQUEST, getUserID } from "./utils.js";
 import { recordEvent } from "./shared-interactions.js";
 import { INSTRUCTOR_AWARENESS, GlowTracker, makeInstructorBadge } from "./instructor-awareness-config.js";
 
@@ -999,7 +999,7 @@ export class VersionBlockWidget extends WidgetType {
       const created = await this._createVariantBackend(name);
       if (!created) return;
       const res = await fetch(`/variant/${created.id}/code`, {
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, userId: getUserID() }),
         ...PUT_JSON_REQUEST,
       });
       const { error } = await res.json();
@@ -1022,7 +1022,7 @@ export class VersionBlockWidget extends WidgetType {
   // (e.g. addVariantFromCode seeds the code in between the two).
   async _createVariantBackend(name = `v${this.variants.length}`) {
     const res = await fetch("/variant", {
-      body: JSON.stringify({ versionBlockId: this.versionBlockId, name }),
+      body: JSON.stringify({ versionBlockId: this.versionBlockId, name, userId: getUserID() }),
       ...POST_JSON_REQUEST,
     });
     const { variantId, name: returnedName, docVersion, error } = await res.json();
@@ -1068,7 +1068,7 @@ export class VersionBlockWidget extends WidgetType {
     try {
       await fetch(`/variant/${variantId}`, {
         method: "PATCH",
-        body: JSON.stringify({ name: newName }),
+        body: JSON.stringify({ name: newName, userId: getUserID() }),
         ...PATCH_JSON_REQUEST,
       });
       this.socket.emit(SOCKET_MESSAGE_TYPE.VARIANT_RENAMED,
@@ -1094,7 +1094,11 @@ export class VersionBlockWidget extends WidgetType {
 
   async _deleteVariantBackend(variantId) {
     try {
-      const res = await fetch(`/variant/${variantId}`, { method: "DELETE" });
+      const res = await fetch(`/variant/${variantId}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: getUserID() }),
+      });
       const { error } = await res.json();
       if (error) { console.error("Failed to delete variant:", error); return; }
       this.socket.emit(SOCKET_MESSAGE_TYPE.VARIANT_DELETED, { sessionId: this.sessionNumber, versionBlockId: this.versionBlockId, variantId });
