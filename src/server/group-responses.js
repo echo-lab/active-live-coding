@@ -16,7 +16,7 @@ export async function createGroupSummary(exercise, realResponses, simulatedRespo
   if (!prompt) return;
 
   const response = await client.responses.create({
-    model: "gpt-5.4-nano-2026-03-17",
+    model: "gpt-6-luna",
     input: prompt,
   });
 
