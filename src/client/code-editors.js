@@ -1,16 +1,9 @@
-import { EditorView, minimalSetup } from "codemirror";
-import { EditorState, Text, ChangeSet, Compartment, StateEffect } from "@codemirror/state";
-import { python } from "@codemirror/lang-python";
-import { indentUnit } from "@codemirror/language";
-import {
-  basicExtensions,
-  capLength,
-  codeSnapshotFields,
-  followInstructorExtensions,
-  setInstructorSelection,
-} from "./cm-extensions.js";
+import { EditorView } from "codemirror";
+import { EditorState, Text, ChangeSet, Compartment } from "@codemirror/state";
+import { keymap } from "@codemirror/view";
+import { indentWithTab } from "@codemirror/commands";
+import { basicExtensions, capLength, followInstructorExtensions, setInstructorSelection } from "./cm-extensions.js";
 import { exerciseDiffGutter, setExerciseBaseCode, reviewEditorExtensions } from "./cm-diff-extensions.js";
-import { addVersionBlockEffect, removeVersionBlockEffect, VersionBlockWidget, versionBlocksField, versionBlockExtensions, StudentVersionBlockWidget } from "./cm-version-widget.js";
 import { versionWidgetTooltipExtensions } from "./cm-tooltip.js";
 import {
   DRAFT_POLL_ID,
@@ -24,85 +17,288 @@ import {
   clearPollHover,
 } from "./cm-poll-marker.js";
 import { showPollPopoverEffect, hidePollPopoverEffect, pollPopoverExtensions } from "./cm-poll-popover.js";
+import {
+  ANSWER_KEY,
+  addBlock,
+  addVariant,
+  applyFileChanges,
+  applyVariantChanges,
+  checkInvariants,
+  compose,
+  composeWithPlaceholder,
+  composedToSource,
+  createBlock,
+  dissolveBlock,
+  filePosToComposed,
+  getBlock,
+  makeProjection,
+  regions,
+  removeBlock,
+  removeVariant,
+  selectVariant,
+  sourceToComposed,
+} from "./projection.js";
+import {
+  checkProjection,
+  localEditOf,
+  projectionExtensions,
+  projectionField,
+  projectionSpec,
+  refreshBlocks,
+  resetHistory,
+} from "./cm-projection.js";
+import { InstructorVersionBlock, ReadOnlyVersionBlock, StudentVersionBlock } from "./cm-version-widget.js";
 import { GET_JSON_REQUEST, POST_JSON_REQUEST, getUserID } from "./utils.js";
 import { SOCKET_MESSAGE_TYPE } from "../shared-constants.js";
-import { keymap } from "@codemirror/view";
-import { indentWithTab } from "@codemirror/commands";
 import { scrollIntoViewAccurate } from "./cm-scroll.js";
 
-const FLUSH_CHANGES_FREQ = /*seconds=*/ 5 * 1000;
+const DEV = !!import.meta.env?.DEV;
 
-function scrollPollMarkerIntoView(view, id) {
-  scrollIntoViewAccurate(view, () => getPollMarkerPosition(view.state, id).from);
+// MARK: Composed editor (shared)
+// One CodeMirror editor per file. Its doc is "composed": the file text with each Version Block's
+// placeholder line filled by the variant this client shows (see projection.js / cm-projection.js).
+// Each block's toolbar and exercise workflow lives in a controller (cm-version-widget.js).
+//
+// versionBlocks: [{id, from, variants: [{id, name, code, docVersion}]}] -- `from` is the block's
+// anchor in FILE coordinates (as the server reports it).
+class ComposedCodeEditor {
+  _init({ node, doc, versionBlocks, extensions, makeBlock, allowLocalEdit = null, selectInitial = (b) => b.variants[0].id }) {
+    this.blocks = new Map(); // block id -> controller
+    this.variantVersions = new Map(); // variant id -> doc version
+    const file = Text.of(doc);
+    let projection = makeProjection(file);
+    for (const b of versionBlocks) {
+      if (!b.variants?.length) continue;
+      const candidate = makeProjection(file, [
+        ...projection.blocks,
+        { id: b.id, anchor: b.from, variants: b.variants.map((v) => [v.id, v.code ?? ""]), selected: selectInitial(b) },
+      ]);
+      const broken = checkInvariants(candidate);
+      if (broken) {
+        console.error(`Skipping version block #${b.id}: ${broken}`);
+        continue;
+      }
+      projection = candidate;
+      for (const v of b.variants) this.variantVersions.set(v.id, v.docVersion ?? 0);
+      this.blocks.set(b.id, makeBlock(b));
+    }
+    const state = EditorState.create({
+      doc: compose(projection),
+      extensions: [
+        ...extensions,
+        projectionExtensions({ projection, getBlockView: (id) => this.blocks.get(id) ?? null, allowLocalEdit }),
+      ],
+    });
+    this._initialState = state; // block toolbars render (and read it) while the view is being built
+    this.view = new EditorView({ state, parent: node });
+    this._initialState = null;
+  }
+
+  get projection() {
+    return (this.view?.state ?? this._initialState).field(projectionField);
+  }
+
+  // Re-render the blocks' decorations. Deferred (and coalesced): controllers call this from inside
+  // CodeMirror update listeners, where dispatching isn't allowed.
+  refreshBlocks() {
+    if (!this.view || this._refreshQueued) return;
+    this._refreshQueued = true;
+    queueMicrotask(() => {
+      this._refreshQueued = false;
+      if (this._destroyed) return;
+      this.view.dispatch({ effects: refreshBlocks.of(null) });
+      this._afterRefresh?.();
+    });
+  }
+
+  // Dispatches a structural/remote change ({projection, changes}).
+  _apply(result, origin = "local") {
+    const spec = projectionSpec(result, origin);
+    if (!spec.changes || spec.changes.empty) delete spec.changes;
+    this.view.dispatch(spec);
+    this._tripwire();
+  }
+
+  // Cheap check after every change that the editor's text still matches its documents (full check in
+  // dev builds). Subclasses decide what to do about a mismatch.
+  _tripwire() {
+    const problem = checkProjection(this.view.state, { full: DEV });
+    if (problem) this._onProjectionBroken(problem);
+  }
+
+  _onProjectionBroken(problem) {
+    console.error(`File #${this.fileId}: editor out of step with its documents (${problem})`);
+  }
+
+  // Shows variant `key` of block `id` (a local choice: nothing is sent).
+  selectVariant(id, key) {
+    this._apply(selectVariant(this.projection, id, key));
+    resetHistory(this.view); // undoing an edit made in another variant must not replay into this one
+  }
+
+  variantText(id, key) {
+    return getBlock(this.projection, id)?.variants.get(key)?.toString() ?? "";
+  }
+
+  getVersionBlock(id) {
+    return this.blocks.get(id) ?? null;
+  }
+
+  allVersionBlocks() {
+    return [...this.blocks.values()];
+  }
+
+  // Scrolls a version block into view -- e.g. when it's selected from the activities sidebar.
+  scrollToVersionBlock(versionBlockId, opts) {
+    const block = this.blocks.get(versionBlockId);
+    if (!block) return;
+    scrollIntoViewAccurate(this.view, () => block.getPosition(this.view.state).from, opts);
+  }
+
+  // The code as shown: version blocks resolved to the selected variant (or the student's answer).
+  currentCode() {
+    return this.view.state.doc.toString();
+  }
+
+  // MARK: Polls
+  // Poll anchors are stored in FILE coordinates; markers live in composed ones.
+
+  _maybeAddPollMarker(ex) {
+    if (ex.type !== "POLL" && ex.type !== "POLL_MCQ") return;
+    if (ex.DocumentId != null && ex.DocumentId !== this.fileId) return; // anchored in another file
+    if (ex.code_anchor_from == null || ex.code_anchor_to == null) return;
+    if (ex.code_anchor_to <= ex.code_anchor_from) return;
+    // Already marked (e.g. the poll just finished): keep its live range, only update its state.
+    let { from, to } = getPollMarkerPosition(this.view.state, ex.id);
+    if (from == null) {
+      const p = this.projection;
+      from = filePosToComposed(p, ex.code_anchor_from);
+      to = filePosToComposed(p, ex.code_anchor_to);
+      if (to > this.view.state.doc.length || to <= from) return;
+    }
+    this.view.dispatch({ effects: addPollMarkerEffect.of({ id: ex.id, from, to, isDraft: false, isOpen: ex.end_ts == null }) });
+  }
+
+  // Drops a (deleted) poll's marker. A no-op if this editor never had one for it.
+  _removePollMarker(id) {
+    this.view.dispatch({ effects: removePollMarkerEffect.of({ id }) });
+  }
+
+  // Toggles the "lightly highlighted" state for the poll whose sidebar view is currently open.
+  setPollHighlightOpen(id) {
+    this.view.dispatch({ effects: id != null ? setPollPanelOpen.of(id) : clearPollPanelOpen.of(null) });
+  }
+
+  // Live position of a poll's marker (null if it has none, e.g. its code was deleted).
+  getPollAnchorPosition(id) {
+    return getPollMarkerPosition(this.view.state, id).from;
+  }
+
+  // Live [from, to) span of a poll's marker -- used to fit the active-poll popover beside it.
+  getPollAnchorRange(id) {
+    const { from, to } = getPollMarkerPosition(this.view.state, id);
+    return from == null ? null : { from, to };
+  }
+
+  scrollToPollMarker(id) {
+    scrollIntoViewAccurate(this.view, () => getPollMarkerPosition(this.view.state, id).from);
+  }
+
+  // Mounts a popover panel as a decoration anchored at doc position `at`, keyed by `key` (see
+  // cm-poll-popover.js).
+  showPollPopover({ key, at, getRange, mount, unmount }) {
+    this.view.dispatch({ effects: showPollPopoverEffect.of({ key, at, getRange, mount, unmount }) });
+  }
+
+  hidePollPopover(key) {
+    this.view.dispatch({ effects: hidePollPopoverEffect.of({ key }) });
+  }
+
+  destroy() {
+    this._destroyed = true;
+    for (const block of this.blocks.values()) block.dispose();
+    this.blocks.clear();
+    this.view.destroy();
+  }
 }
 
 // MARK: Student Editor
-export class StudentCodeEditor {
-  // Initialize CodeMirror and (if `socket` is given) listen for instructor updates. Pages with
-  // several files pass no socket and instead route each message to the right file's editor via
-  // handleSocketMessage (see workspace.js).
-  constructor({node, doc, docVersion, fileId, fileName = null, socket = null, sessionId, extraExtensions = [], versionBlocks, activitiesManager = null, onOpenPollMarker, reviewMode = false, makeVersionBlockWidget = null, versionBlockOptions = {}}) {
+// Read-only view of an instructor file that follows their edits. The only thing a student can type
+// in is their own answer to an open code exercise ("My Answer", a region of this same editor).
+export class StudentCodeEditor extends ComposedCodeEditor {
+  // readOnlyVersionBlocks: show every block as a plain switchable snapshot (the admin replay).
+  constructor({
+    node,
+    doc,
+    docVersion,
+    fileId,
+    fileName = null,
+    socket = null,
+    sessionId,
+    extraExtensions = [],
+    versionBlocks,
+    activitiesManager = null,
+    onOpenPollMarker,
+    reviewMode = false,
+    readOnlyVersionBlocks = false,
+    versionBlockOptions = {},
+  }) {
+    super();
     this.docVersion = docVersion;
-    // Extra options for each StudentVersionBlockWidget (see its constructor).
-    this._versionBlockOptions = versionBlockOptions;
     this.fileId = fileId;
     this.fileName = fileName;
     this.sessionId = sessionId;
     this.activitiesManager = activitiesManager;
-    this._reviewMode = reviewMode;
-    // Overrides how addVersionBlock builds a widget -- e.g. the admin lecture-replay page uses
-    // this to mount a read-only VersionBlockWidget (with every student's response as a browsable
-    // pseudo-variant) instead of the default single-student StudentVersionBlockWidget. Defaults to
-    // null, which preserves existing behavior everywhere else.
-    this._makeVersionBlockWidget = makeVersionBlockWidget;
-    let state = EditorState.create({
-      doc: Text.of(doc),
+    this.active = true;
+    this._resyncing = null;
+    this._buffered = [];
+    this._editable = new Compartment();
+
+    const makeBlock = (b) =>
+      readOnlyVersionBlocks
+        ? new ReadOnlyVersionBlock({ id: b.id, variants: b.variants, host: this })
+        : new StudentVersionBlock({ id: b.id, variants: b.variants, host: this, activitiesManager, reviewMode, ...versionBlockOptions });
+    this._makeBlock = makeBlock;
+
+    this._init({
+      node,
+      doc,
+      versionBlocks,
+      makeBlock,
+      allowLocalEdit: (split) => this._allowLocalEdit(split),
       extensions: [
         ...basicExtensions,
-        // ...codeSnapshotFields(onNewSnapshot),
+        keymap.of([indentWithTab]),
         ...followInstructorExtensions,
-        EditorView.editable.of(false),
-        EditorState.readOnly.of(true),
+        this._editable.of(this._editableExtensions(false)),
         capLength,
         ...pollMarkerExtensions(onOpenPollMarker, (id) => this.activitiesManager?.markPollAnchorDeleted(id)),
         ...pollPopoverExtensions(),
+        EditorView.updateListener.of((u) => this._onUpdate(u)),
         ...extraExtensions,
       ],
     });
-    this.view = new EditorView({ state, parent: node });
-    this.active = true;
-    this.pendingQueue = []; // if we fall behind, buffer instructor edits.
-    this.versionBlocks = [];
-    versionBlocks.forEach(v => this.addVersionBlock({...v, versionBlockId: v.id}));
+    for (const block of this.blocks.values()) block.init?.();
+    this._afterRefresh = () => this._syncEditable();
 
-    // Reconstruct any existing poll markers (persisted, position already resolved server-side).
     this._managerListeners = [];
     if (activitiesManager) {
       activitiesManager.getExercises().forEach((ex) => this._maybeAddPollMarker(ex));
       const onExercise = ({ detail: { exercise } }) => this._maybeAddPollMarker(exercise);
-      for (const type of ["exerciseCreated", "exerciseFinished"]) {
-        activitiesManager.addEventListener(type, onExercise);
-        this._managerListeners.push([type, onExercise]);
-      }
       const onDeleted = ({ detail: { exercise } }) => this._removePollMarker(exercise.id);
-      activitiesManager.addEventListener("exerciseDeleted", onDeleted);
-      this._managerListeners.push(["exerciseDeleted", onDeleted]);
+      for (const [type, fn] of [
+        ["exerciseCreated", onExercise],
+        ["exerciseFinished", onExercise],
+        ["exerciseDeleted", onDeleted],
+      ]) {
+        activitiesManager.addEventListener(type, fn);
+        this._managerListeners.push([type, fn]);
+      }
     }
 
     this._socket = null;
     this._socketHandlers = [];
     if (socket) this.attachSocket(socket);
-  }
-
-  // Subscribes this editor directly to every instructor message it handles. Only for single-file
-  // pages (e.g. the review page's no-op socket); multi-file pages route messages themselves.
-  attachSocket(socket) {
-    this._socket = socket;
-    for (const type of StudentCodeEditor.SOCKET_MESSAGE_TYPES) {
-      const handler = (msg) => this.handleSocketMessage(type, msg);
-      socket.on(type, handler);
-      this._socketHandlers.push([type, handler]);
-    }
   }
 
   static SOCKET_MESSAGE_TYPES = [
@@ -117,281 +313,286 @@ export class StudentCodeEditor {
     SOCKET_MESSAGE_TYPE.VARIANT_CURSOR,
   ];
 
-  // Applies one instructor socket message. Messages carrying a fileId for another file, or naming
-  // a version block this editor doesn't hold, are ignored.
-  handleSocketMessage(type, msg) {
-    switch (type) {
-      case SOCKET_MESSAGE_TYPE.INSTRUCTOR_EDIT:
-        return this.handleInstructorEdit(msg);
-      case SOCKET_MESSAGE_TYPE.INSTRUCTOR_CURSOR:
-        if (msg.fileId != null && msg.fileId !== this.fileId) return;
-        return this.handleInstructorCursorChange(msg);
-      case SOCKET_MESSAGE_TYPE.VERSION_BLOCK_CREATED: {
-        const { versionBlockId, from, to, variants, fileId } = msg;
-        if (fileId != null && fileId !== this.fileId) return;
-        return this.addVersionBlock({ from, to, versionBlockId, variants });
-      }
-      case SOCKET_MESSAGE_TYPE.VARIANT_ADDED:
-        return this.getVersionBlock(msg.versionBlockId)?.addVariant(msg.variant);
-      case SOCKET_MESSAGE_TYPE.VARIANT_RENAMED:
-        return this.getVersionBlock(msg.versionBlockId)?.renameVariant(msg.variantId, msg.name);
-      case SOCKET_MESSAGE_TYPE.VARIANT_DELETED:
-        return this.getVersionBlock(msg.versionBlockId)?.removeVariant(msg.variantId);
-      case SOCKET_MESSAGE_TYPE.VERSION_BLOCK_DELETED:
-        if (!this.getVersionBlock(msg.versionBlockId)) return;
-        this.removeVersionBlock(msg.versionBlockId);
-        this.activitiesManager?.markVersionBlockDeleted(msg.versionBlockId);
-        return;
-      // TODO: this is not right
-      case SOCKET_MESSAGE_TYPE.VARIANT_EDIT:
-        return this.getVersionBlock(msg.versionBlockId)?.getVariantEditor(msg.variantId)?.handleInstructorEdit({ changes: msg.changes, id: msg.id });
-      case SOCKET_MESSAGE_TYPE.VARIANT_CURSOR:
-        return this.getVersionBlock(msg.versionBlockId)?.getVariantEditor(msg.variantId)?.handleInstructorCursorChange({ anchor: msg.anchor, head: msg.head });
+  // Subscribes this editor directly to every instructor message it handles. Only for single-file
+  // pages; multi-file pages route messages themselves (see workspace.js).
+  attachSocket(socket) {
+    this._socket = socket;
+    for (const type of StudentCodeEditor.SOCKET_MESSAGE_TYPES) {
+      const handler = (msg) => this.handleSocketMessage(type, msg);
+      socket.on(type, handler);
+      this._socketHandlers.push([type, handler]);
     }
   }
 
-  // Tears the editor down for good (e.g. its file was deleted).
   destroy() {
     this.active = false;
     for (const [type, handler] of this._socketHandlers) this._socket?.off(type, handler);
     this._socketHandlers = [];
     for (const [type, handler] of this._managerListeners) this.activitiesManager?.removeEventListener(type, handler);
     this._managerListeners = [];
-    for (const widget of this.versionBlocks) {
-      // Replay pages mount instructor-style widgets (makeVersionBlockWidget), which clean up after
-      // themselves; the student widget's variant editors are destroyed here.
-      if (widget.disposeVariantEditors) widget.disposeVariantEditors();
-      else for (const { editor } of widget.variants ?? []) editor?.view?.destroy();
-    }
-    this.view.destroy();
+    super.destroy();
   }
 
   getDocVersion() {
     return this.docVersion;
   }
 
-  addVersionBlock({from, to, versionBlockId, variants}) {
-    // console.log("adding version block: ", {from, to, versionBlockId, variants});
-    const widget = this._makeVersionBlockWidget
-      ? this._makeVersionBlockWidget({ versionBlockId, variants, view: this.view })
-      : new StudentVersionBlockWidget({versionBlockId, variants, activitiesManager: this.activitiesManager, outerView: this.view, reviewMode: this._reviewMode, ...this._versionBlockOptions});
-    this.versionBlocks.push(widget);
-    this.view.dispatch({
-      effects: addVersionBlockEffect.of({from, to, widget}),
-    })
-  }
-
-  getVersionBlock(id) {
-    return this.versionBlocks.find(v => v.versionBlockId === id);
-  }
-
-  // Drops a (deleted) poll's marker. A no-op if this editor never had one for it.
-  _removePollMarker(id) {
-    this.view.dispatch({ effects: removePollMarkerEffect.of({ id }) });
-  }
-
-  _maybeAddPollMarker(ex) {
-    if (ex.type !== "POLL" && ex.type !== "POLL_MCQ") return;
-    if (ex.DocumentId != null && ex.DocumentId !== this.fileId) return; // anchored in another file
-    if (ex.code_anchor_from == null || ex.code_anchor_to == null) return;
-    if (ex.code_anchor_to <= ex.code_anchor_from) return;
-    this.view.dispatch({
-      effects: addPollMarkerEffect.of({
-        id: ex.id,
-        from: ex.code_anchor_from,
-        to: ex.code_anchor_to,
-        isDraft: false,
-        isOpen: ex.end_ts == null,
-      }),
-    });
-  }
-
-  // Toggles the "lightly highlighted" state for the poll whose sidebar view is currently open.
-  setPollHighlightOpen(id) {
-    this.view.dispatch({
-      effects: id != null ? setPollPanelOpen.of(id) : clearPollPanelOpen.of(null),
-    });
-  }
-
-  // Live doc position of an already-created poll's marker, looked up by id. Returns null if the
-  // poll has no marker (e.g. a poll whose anchored code was later entirely deleted).
-  getPollAnchorPosition(id) {
-    const { from } = getPollMarkerPosition(this.view.state, id);
-    return from;
-  }
-
-  // Live [from, to) span of an already-created poll's marker, looked up by id -- used to fit the
-  // active-poll popover beside the widest line of the anchored code. Returns null if the poll has
-  // no marker.
-  getPollAnchorRange(id) {
-    const { from, to } = getPollMarkerPosition(this.view.state, id);
-    return from == null ? null : { from, to };
-  }
-
-  // Scrolls a poll's anchored code into view -- used before opening the active-poll popover so
-  // the code is on-screen (e.g. on page load, before the editor's viewport has ever been near
-  // the anchor, or when a poll is created live while the viewer is already looking elsewhere).
-  scrollToPollMarker(id) {
-    scrollPollMarkerIntoView(this.view, id);
-  }
-
-  // Scrolls a version block's anchored code into view -- used when it's selected from the
-  // activities sidebar, mirroring InstructorCodeEditor.scrollToVersionBlock.
-  scrollToVersionBlock(versionBlockId, opts) {
-    const widget = this.getVersionBlock(versionBlockId);
-    if (!widget) return;
-    scrollIntoViewAccurate(this.view, () => widget.getPosition(this.view.state), opts);
-  }
-
-  // Mounts a popover panel as a CodeMirror decoration anchored to doc position `at`, keyed by
-  // `key` (replacing any existing popover under the same key). `getRange()` (optional) returns
-  // the live `{from, to}` span the popover should fit itself beside, re-read on every
-  // reposition. `mount(anchorEl, view)` appends the panel's DOM into `anchorEl`;
-  // `unmount(anchorEl)` is called when the popover is hidden or its anchor is torn down (e.g.
-  // scrolled far out of view).
-  showPollPopover({ key, at, getRange, mount, unmount }) {
-    this.view.dispatch({ effects: showPollPopoverEffect.of({ key, at, getRange, mount, unmount }) });
-  }
-
-  hidePollPopover(key) {
-    this.view.dispatch({ effects: hidePollPopoverEffect.of({ key }) });
-  }
-
-  removeVersionBlock(versionBlockId) {
-    const widget = this.getVersionBlock(versionBlockId);
-    if (!widget) return;
-    for (const { editor } of widget.variants) { editor?.view?.destroy(); }  // Maybe this should be somewhere else?
-    this.view.dispatch({
-      effects: removeVersionBlockEffect.of({ versionBlockId }),
-    });
-    const idx = this.versionBlocks.findIndex(v => v.versionBlockId === versionBlockId);
-    if (idx >= 0) this.versionBlocks.splice(idx, 1);
-  }
-
-  handleInstructorCursorChange({ anchor, head }) {
-    if (anchor > this.view.state.doc.length) return;
-    if (head > this.view.state.doc.length) return;
-    this.view.dispatch({
-      effects: setInstructorSelection.of({ anchor, head }),
-    });
-  }
-
-  async handleInstructorEdit({ changes, id, fileId }) {
-    if (!this.active) return;
-    if (fileId !== this.fileId) return; // an edit to a different file
-
-    // ONLY FOR TESTING!
-    // if (id === 3) {
-    //   return;
-    // }
-
-    if (id !== this.docVersion) {
-      console.log(`Got id=${id} but on version ${this.docVersion}`);
-      this.pendingQueue.push({ changes, id }); // Stash it so we don't lose it.
-      if (this.catchupPending) return; // Don't hammer the server if we're already trying to catch up
-      this.catchupPending = true;
-      await this.catchUpOnChanges();
-      this.catchupPending = false;
-
-      if (id > this.docVersion) {
-        console.warn("failed to catch up on changes! Should reload...");
-        alert(
-          "Error: Failed to sync with instructor. Please reload the page to sync."
-        );
-        this.active = false;
-      }
-
-      this.view.dispatch({
-        effects: setInstructorSelection.of({ anchor: 0, head: 0 }),
-      });
-      this.pendingQueue.forEach(({ changes, id }) => {
-        if (id !== this.docVersion) return;
-        console.log("Catching up on change: ", id);
-        this.docVersion++;
-        this.view.dispatch({ changes: ChangeSet.fromJSON(changes) });
-      });
-      this.pendingQueue = [];
-      return;
-    }
-
-    // console.log("Normal dispatch for change: ", id);
-    // We're good now!
-    changes = ChangeSet.fromJSON(changes);
-    this.docVersion++;
-    this.view.dispatch({ changes });
-  }
-
-  // Re-syncs with the server's latest copy of this file. The server doesn't serve individual past
-  // changes -- instead we replace the region that differs (trimming the prefix/suffix both
-  // versions share, so version-block widgets and poll markers outside it stay put), then move any
-  // version blocks the server says have drifted.
-  async catchUpOnChanges() {
-    const res = await fetch(`/doc/${this.fileId}`, GET_JSON_REQUEST).then((r) => r.json());
-    if (res.error || res.docVersion == null) {
-      console.warn("Failed to catch up:", res.error);
-      return;
-    }
-    if (res.docVersion < this.docVersion) return; // we're somehow ahead -- nothing to do
-
-    // IMPORTANT: reset the instructor's cursor selection or else the editor gets sad.
-    this.view.dispatch({
-      effects: setInstructorSelection.of({ anchor: 0, head: 0 }),
-    });
-
-    const current = this.view.state.doc.toString();
-    const latest = Text.of(res.doc).toString();
-    if (current !== latest) {
-      let start = 0;
-      const maxPrefix = Math.min(current.length, latest.length);
-      while (start < maxPrefix && current.charCodeAt(start) === latest.charCodeAt(start)) start++;
-      let endCur = current.length;
-      let endNew = latest.length;
-      while (endCur > start && endNew > start && current.charCodeAt(endCur - 1) === latest.charCodeAt(endNew - 1)) {
-        endCur--;
-        endNew--;
-      }
-      this.view.dispatch({ changes: { from: start, to: endCur, insert: latest.slice(start, endNew) } });
-    }
-    console.log(`Caught up from version ${this.docVersion} to ${res.docVersion}`);
-    this.docVersion = res.docVersion;
-
-    // Correct any version block whose position drifted.
-    for (const { id, from } of res.versionBlocks ?? []) {
-      const widget = this.getVersionBlock(id);
-      if (!widget) continue;
-      const pos = widget.getPosition(this.view.state);
-      const currentFrom = pos?.from ?? pos;
-      if (currentFrom === from) continue;
-      this.view.dispatch({ effects: removeVersionBlockEffect.of({ versionBlockId: id }) });
-      this.view.dispatch({ effects: addVersionBlockEffect.of({ from, to: from, widget }) });
-    }
-  }
-
-  currentCode() {
-    const state = this.view.state;
-    const doc = state.doc;
-    const decorations = state.field(versionBlocksField);
-
-    let result = "";
-    let pos = 0;
-
-    decorations.between(0, doc.length, (from, to, deco) => {
-      result += doc.sliceString(pos, from);
-      result += deco.spec.widget.getActiveVariant().editor.currentCode();
-      pos = to;
-    });
-
-    result += doc.sliceString(pos, doc.length);
-    return result;
-  }
-
   stopFollowing() {
     this.active = false;
+  }
+
+  // MARK: -- the student's answer
+
+  _editableExtensions(editable) {
+    return [EditorView.editable.of(editable), EditorState.readOnly.of(!editable)];
+  }
+
+  // Only typing inside an answer that's open for editing.
+  _allowLocalEdit(split) {
+    return (
+      split.file == null &&
+      split.variants.length > 0 &&
+      split.variants.every((v) => v.key === ANSWER_KEY && this.blocks.get(v.id)?.answerEditable)
+    );
+  }
+
+  // The editor accepts input only while some answer is open for editing.
+  _syncEditable() {
+    const editable = this.allVersionBlocks().some((b) => b.answerEditable);
+    if (editable === this._isEditable) return;
+    this._isEditable = editable;
+    this.view.dispatch({ effects: this._editable.reconfigure(this._editableExtensions(editable)) });
+  }
+
+  // Adds the student's answer to block `id` (not shown until selected).
+  addAnswer(id, text) {
+    this._apply({ projection: addVariant(this.projection, id, ANSWER_KEY, text), changes: null });
+    this.refreshBlocks();
+  }
+
+  _onUpdate(u) {
+    for (const tr of u.transactions) {
+      const edit = localEditOf(tr);
+      if (edit) for (const v of edit.variants) this.blocks.get(v.id)?.onAnswerEdited?.();
+    }
+    if (u.docChanged) this._tripwire();
+  }
+
+  // MARK: -- instructor messages
+
+  // Applies one instructor socket message. Messages for another file, or naming a version block
+  // this editor doesn't hold, are ignored. While re-syncing, messages wait and are replayed after.
+  handleSocketMessage(type, msg) {
+    if (!this.active) return;
+    if (this._resyncing) {
+      this._buffered.push([type, msg]);
+      return;
+    }
+    switch (type) {
+      case SOCKET_MESSAGE_TYPE.INSTRUCTOR_EDIT:
+        if (msg.fileId !== this.fileId) return;
+        if (!this._expectFileVersion(msg.id)) return;
+        this.docVersion++;
+        return this._applyRemote(() => applyFileChanges(this.projection, ChangeSet.fromJSON(msg.changes)));
+      case SOCKET_MESSAGE_TYPE.VARIANT_EDIT: {
+        if (!getBlock(this.projection, msg.versionBlockId)?.variants.has(msg.variantId)) return;
+        const expected = this.variantVersions.get(msg.variantId) ?? 0;
+        if (msg.id < expected) return;
+        if (msg.id > expected) return this.resync();
+        this.variantVersions.set(msg.variantId, expected + 1);
+        return this._applyRemote(() =>
+          applyVariantChanges(this.projection, msg.versionBlockId, msg.variantId, ChangeSet.fromJSON(msg.changes)),
+        );
+      }
+      case SOCKET_MESSAGE_TYPE.INSTRUCTOR_CURSOR:
+        if (msg.fileId != null && msg.fileId !== this.fileId) return;
+        return this._showInstructorCursor(msg.anchor < 0 ? null : { kind: "file" }, msg);
+      case SOCKET_MESSAGE_TYPE.VARIANT_CURSOR:
+        if (!this.blocks.has(msg.versionBlockId)) return;
+        return this._showInstructorCursor({ kind: "block", id: msg.versionBlockId, key: msg.variantId }, msg);
+      case SOCKET_MESSAGE_TYPE.VERSION_BLOCK_CREATED:
+        if (msg.fileId != null && msg.fileId !== this.fileId) return;
+        return this._onBlockCreated(msg);
+      case SOCKET_MESSAGE_TYPE.VERSION_BLOCK_DELETED:
+        if (!this.blocks.has(msg.versionBlockId)) return;
+        return this._onBlockDeleted(msg);
+      case SOCKET_MESSAGE_TYPE.VARIANT_ADDED: {
+        const { versionBlockId, variant } = msg;
+        const block = this.blocks.get(versionBlockId);
+        if (!block || getBlock(this.projection, versionBlockId).variants.has(variant.id)) return;
+        this.variantVersions.set(variant.id, variant.docVersion ?? 0);
+        this._apply({ projection: addVariant(this.projection, versionBlockId, variant.id, variant.code ?? ""), changes: null }, "instructor");
+        return block.addVariantMeta?.(variant);
+      }
+      case SOCKET_MESSAGE_TYPE.VARIANT_RENAMED:
+        return this.blocks.get(msg.versionBlockId)?.renameVariant?.(msg.variantId, msg.name);
+      case SOCKET_MESSAGE_TYPE.VARIANT_DELETED: {
+        const block = this.blocks.get(msg.versionBlockId);
+        if (!block) return;
+        const fallback = block.fallbackFor?.(msg.variantId) ?? null;
+        this._apply(removeVariant(this.projection, msg.versionBlockId, msg.variantId, fallback), "instructor");
+        return block.removeVariantMeta?.(msg.variantId);
+      }
+    }
+  }
+
+  // True if a file change with version `id` applies now; otherwise skips it (old) or re-syncs (gap).
+  _expectFileVersion(id) {
+    if (id === this.docVersion) return true;
+    if (id > this.docVersion) {
+      console.log(`Got change #${id} but on version ${this.docVersion}; re-syncing`);
+      this.resync();
+    }
+    return false;
+  }
+
+  _applyRemote(compute) {
+    try {
+      this._apply(compute(), "instructor");
+    } catch (err) {
+      console.error(`File #${this.fileId}: couldn't apply an instructor change; re-syncing.`, err);
+      this.resync();
+    }
+  }
+
+  _showInstructorCursor(loc, { anchor, head }) {
+    let a = -1;
+    let h = -1;
+    if (loc) {
+      const p = this.projection;
+      const at = (pos) => (loc.kind === "file" ? filePosToComposed(p, pos) : sourceToComposed(p, { ...loc, pos }));
+      a = at(anchor) ?? -1;
+      h = at(head) ?? -1;
+      if (a < 0 || h < 0 || a > this.view.state.doc.length || h > this.view.state.doc.length) a = h = -1;
+    }
+    this.view.dispatch({ effects: setInstructorSelection.of({ anchor: a, head: h }) });
+  }
+
+  // msg: {versionBlockId, from, variants, edit?: {id, changes}} -- `edit` carves the placeholder
+  // line into the file; `from` is the anchor after it.
+  _onBlockCreated({ versionBlockId, from, variants, edit }) {
+    if (this.blocks.has(versionBlockId) || !variants?.length) return;
+    if (edit && !this._expectFileVersion(edit.id)) return;
+    this._applyRemote(() => {
+      let projection = this.projection;
+      let changes = ChangeSet.empty(this.view.state.doc.length);
+      if (edit) {
+        ({ projection, changes } = applyFileChanges(projection, ChangeSet.fromJSON(edit.changes)));
+        this.docVersion++;
+      }
+      const added = addBlock(projection, {
+        id: versionBlockId,
+        anchor: from,
+        variants: variants.map((v) => [v.id, v.code ?? ""]),
+        selected: variants[0].id,
+      });
+      for (const v of variants) this.variantVersions.set(v.id, v.docVersion ?? 0);
+      this.blocks.set(versionBlockId, this._makeBlock({ id: versionBlockId, variants }));
+      return { projection: added.projection, changes: changes.compose(added.changes) };
+    });
+    this.blocks.get(versionBlockId)?.init?.();
+  }
+
+  // msg: {versionBlockId, edit?: {id, changes}} -- `edit` puts the block's code into the file.
+  _onBlockDeleted({ versionBlockId, edit }) {
+    if (edit && !this._expectFileVersion(edit.id)) return;
+    const block = this.blocks.get(versionBlockId);
+    this._applyRemote(() => {
+      const removed = removeBlock(this.projection, versionBlockId);
+      if (!edit) return removed;
+      this.docVersion++;
+      const flattened = applyFileChanges(removed.projection, ChangeSet.fromJSON(edit.changes));
+      return { projection: flattened.projection, changes: removed.changes.compose(flattened.changes) };
+    });
+    block.dispose();
+    this.blocks.delete(versionBlockId);
+    this.refreshBlocks();
+    this.activitiesManager?.markVersionBlockDeleted(versionBlockId);
+  }
+
+  _onProjectionBroken(problem) {
+    super._onProjectionBroken(problem);
+    this.resync();
+  }
+
+  // MARK: -- catching up
+
+  // Re-syncs with the server's latest copy of this file and its blocks' variants, keeping this
+  // student's variant choices and answers. Messages that arrive meanwhile are replayed after (those
+  // already reflected in the fetched copy are skipped by their versions).
+  resync() {
+    if (this._resyncing || !this.active) return this._resyncing;
+    this._resyncing = (async () => {
+      try {
+        const res = await fetch(`/doc/${this.fileId}`, GET_JSON_REQUEST).then((r) => r.json());
+        if (res.error || res.docVersion == null) throw new Error(res.error ?? "no doc");
+        this._adoptSnapshot(res);
+      } catch (err) {
+        console.warn("Failed to re-sync:", err);
+        alert("Error: Failed to sync with instructor. Please reload the page to sync.");
+        this.active = false;
+      }
+    })();
+    return this._resyncing.finally(() => {
+      this._resyncing = null;
+      const buffered = this._buffered;
+      this._buffered = [];
+      for (const [type, msg] of buffered) this.handleSocketMessage(type, msg);
+    });
+  }
+
+  _adoptSnapshot({ doc, docVersion, versionBlocks = [] }) {
+    const old = this.projection;
+    const specs = [];
+    for (const b of versionBlocks) {
+      if (!b.variants?.length) continue;
+      const prev = getBlock(old, b.id);
+      const variants = b.variants.map((v) => [v.id, v.code ?? ""]);
+      if (prev?.variants.has(ANSWER_KEY)) variants.push([ANSWER_KEY, prev.variants.get(ANSWER_KEY)]);
+      const keys = new Set(variants.map(([k]) => k));
+      specs.push({ id: b.id, anchor: b.from, variants, selected: prev && keys.has(prev.selected) ? prev.selected : b.variants[0].id });
+      for (const v of b.variants) this.variantVersions.set(v.id, v.docVersion ?? 0);
+    }
+    const projection = makeProjection(Text.of(doc), specs);
+    const broken = checkInvariants(projection);
+    if (broken) throw new Error(`server snapshot breaks an invariant: ${broken}`);
+
+    // Replace only the part of the text that differs, so markers outside it stay put.
+    const current = this.view.state.doc.toString();
+    const latest = compose(projection).toString();
+    let start = 0;
+    const maxPrefix = Math.min(current.length, latest.length);
+    while (start < maxPrefix && current.charCodeAt(start) === latest.charCodeAt(start)) start++;
+    let endCur = current.length;
+    let endNew = latest.length;
+    while (endCur > start && endNew > start && current.charCodeAt(endCur - 1) === latest.charCodeAt(endNew - 1)) {
+      endCur--;
+      endNew--;
+    }
+    const changes = ChangeSet.of(current === latest ? [] : [{ from: start, to: endCur, insert: latest.slice(start, endNew) }], current.length);
+
+    // Blocks that appeared or disappeared meanwhile.
+    const ids = new Set(specs.map((s) => s.id));
+    for (const [id, block] of this.blocks) {
+      if (ids.has(id)) continue;
+      block.dispose();
+      this.blocks.delete(id);
+      this.activitiesManager?.markVersionBlockDeleted(id);
+    }
+    const added = versionBlocks.filter((b) => ids.has(b.id) && !this.blocks.has(b.id));
+    for (const b of added) this.blocks.set(b.id, this._makeBlock(b));
+
+    this.view.dispatch({ effects: setInstructorSelection.of({ anchor: -1, head: -1 }) });
+    this._apply({ projection, changes }, "instructor");
+    for (const b of added) this.blocks.get(b.id)?.init?.();
+    for (const block of this.blocks.values()) block.rerender();
+    console.log(`Re-synced file #${this.fileId} from version ${this.docVersion} to ${docVersion}`);
+    this.docVersion = docVersion;
   }
 }
 
 // MARK: Instructor Editor
-export class InstructorCodeEditor {
+export class InstructorCodeEditor extends ComposedCodeEditor {
   constructor({
     node,
     socket,
@@ -406,8 +607,12 @@ export class InstructorCodeEditor {
     onOpenPollMarker,
     fileName = null,
     onVariantSelectionChange = null,
+    onOutOfStep = null,
   }) {
+    super();
     this.docVersion = startVersion;
+    // Called if this editor's text and its documents ever disagree (a bug): it stops sending.
+    this.onOutOfStep = onOutOfStep;
     // Called when any of this file's version blocks switches variants.
     this.onVariantSelectionChange = onVariantSelectionChange;
     this.fileId = fileId;
@@ -417,108 +622,304 @@ export class InstructorCodeEditor {
     this.socket = socket;
     this.sessionNumber = sessionNumber;
     this.activitiesManager = activitiesManager;
-    this.versionBlocks = {};
     this.onCreatePollRequested = onCreatePollRequested;
+    this.active = true;
+    this._editable = new Compartment();
+    this._trackedRanges = new Set();
 
-    let state = EditorState.create({
-      doc: Text.of(doc),
+    this._init({
+      node,
+      doc,
+      versionBlocks,
+      makeBlock: (b) => this._makeBlock(b.id, b.variants),
       extensions: [
         ...basicExtensions,
         keymap.of([indentWithTab]),
-        EditorView.updateListener.of(
-          this.broadcastInstructorChanges.bind(this)
-        ),
+        this._editable.of([]),
+        EditorView.updateListener.of((u) => this._onUpdate(u)),
         capLength,
-        ...versionBlockExtensions(),
         ...versionWidgetTooltipExtensions(this.createNewVersionBlock.bind(this), this.requestCreatePoll.bind(this)),
         ...pollMarkerExtensions(onOpenPollMarker, (id) => this.activitiesManager?.markPollAnchorDeleted(id)),
         ...pollPopoverExtensions(),
       ],
     });
 
-    this.view = new EditorView({ state, parent: node });
-    this.active = true;
-
     this._onPersisted = ({ docId, version }) => {
       if (docId === this.fileId) this.persistedVersion = Math.max(this.persistedVersion, version);
     };
     socket.on(SOCKET_MESSAGE_TYPE.DOC_PERSISTED, this._onPersisted);
 
-    // Reconstruct any existing version blocks from the server.
-    for (const block of versionBlocks) {
-      const widget = new VersionBlockWidget({
-        versionBlockId: block.id,
-        variants: block.variants,
-        socket: this.socket,
-        sessionNumber: this.sessionNumber,
-        activitiesManager: this.activitiesManager,
-        getInstructorCode: () => this.codeWithVariantAsPlaceholder(block.id),
-        view: this.view,
-        onDissolve: (opts) => this.dissolveVersionBlock(block.id, opts),
-        onSelectionChange: () => this.onVariantSelectionChange?.(),
-      });
-      this.versionBlocks[block.id] = widget;
-      this.view.dispatch({
-        effects: addVersionBlockEffect.of({from: block.from, to: block.to, widget}),
-      });
-    }
-
     // Reconstruct any existing poll markers (persisted, position already resolved server-side).
-    for (const ex of activitiesManager.getExercises()) {
-      this._maybeAddPollMarker(ex);
-    }
-    // Refresh the marker (e.g. drop the "live" flash) once a poll is finished, whether by this
-    // instructor or reflected in from another client.
+    for (const ex of activitiesManager.getExercises()) this._maybeAddPollMarker(ex);
+    // Refresh the marker (e.g. drop the "live" flash) once a poll is finished.
     this._onExerciseFinished = ({ detail: { exercise } }) => this._maybeAddPollMarker(exercise);
     activitiesManager.addEventListener("exerciseFinished", this._onExerciseFinished);
     this._onExerciseDeleted = ({ detail: { exercise } }) => this._removePollMarker(exercise.id);
     activitiesManager.addEventListener("exerciseDeleted", this._onExerciseDeleted);
   }
 
-  // Tears the editor down for good (e.g. its file was deleted). Stops broadcasting first, so the
-  // teardown itself never emits edits.
+  _makeBlock(id, variants) {
+    return new InstructorVersionBlock({
+      id,
+      variants,
+      host: this,
+      socket: this.socket,
+      sessionNumber: this.sessionNumber,
+      activitiesManager: this.activitiesManager,
+      onSelectionChange: () => this.onVariantSelectionChange?.(),
+    });
+  }
+
+  // Tears the editor down for good (e.g. its file was deleted). Stops broadcasting first.
   destroy() {
     this.active = false;
     this.socket.off(SOCKET_MESSAGE_TYPE.DOC_PERSISTED, this._onPersisted);
     this.activitiesManager?.removeEventListener("exerciseFinished", this._onExerciseFinished);
     this.activitiesManager?.removeEventListener("exerciseDeleted", this._onExerciseDeleted);
-    for (const widget of Object.values(this.versionBlocks)) widget.disposeVariantEditors();
-    this.versionBlocks = {};
-    this.view.destroy();
+    super.destroy();
   }
 
-  // Drops a (deleted) poll's marker. A no-op if this editor never had one for it.
-  _removePollMarker(id) {
-    this.view.dispatch({ effects: removePollMarkerEffect.of({ id }) });
+  getDocVersion() {
+    return this.docVersion;
   }
 
-  _maybeAddPollMarker(ex) {
-    if (ex.type !== "POLL" && ex.type !== "POLL_MCQ") return;
-    if (ex.DocumentId != null && ex.DocumentId !== this.fileId) return; // anchored in another file
-    if (ex.code_anchor_from == null || ex.code_anchor_to == null) return;
-    if (ex.code_anchor_to <= ex.code_anchor_from) return;
-    this.view.dispatch({
-      effects: addPollMarkerEffect.of({
-        id: ex.id,
-        from: ex.code_anchor_from,
-        to: ex.code_anchor_to,
-        isDraft: false,
-        isOpen: ex.end_ts == null,
-      }),
+  // MARK: -- broadcasting
+
+  _onUpdate(u) {
+    if (u.docChanged) {
+      for (const range of this._trackedRanges) {
+        range.from = u.changes.mapPos(range.from, 1);
+        range.to = u.changes.mapPos(range.to, -1);
+      }
+    }
+    if (!this.active) return;
+
+    for (const tr of u.transactions) {
+      const edit = localEditOf(tr);
+      if (!edit) continue;
+      const ts = Date.now();
+      if (edit.file) {
+        this.socket.emit(SOCKET_MESSAGE_TYPE.INSTRUCTOR_EDIT, {
+          sessionId: this.sessionNumber,
+          fileId: this.fileId,
+          id: this.docVersion++,
+          changes: edit.file.toJSON(),
+          ts,
+        });
+      }
+      for (const v of edit.variants) {
+        const id = this.variantVersions.get(v.key) ?? 0;
+        this.variantVersions.set(v.key, id + 1);
+        this.socket.emit(SOCKET_MESSAGE_TYPE.VARIANT_EDIT, {
+          sessionId: this.sessionNumber,
+          versionBlockId: v.id,
+          variantId: v.key,
+          id,
+          changes: v.changes.toJSON(),
+          ts,
+        });
+      }
+    }
+    if (u.docChanged) this._tripwire();
+
+    // If the cursor might have moved, send the current one.
+    if (u.docChanged || u.transactions.some((tr) => tr.isUserEvent("select"))) this._broadcastCursor(u.state);
+    if (u.focusChanged && !u.view.hasFocus) {
+      this.socket.emit(SOCKET_MESSAGE_TYPE.INSTRUCTOR_CURSOR, { sessionId: this.sessionNumber, fileId: this.fileId, anchor: -1, head: -1 });
+    }
+  }
+
+  // In the coordinates of the document the cursor is in: the file (INSTRUCTOR_CURSOR) or a variant
+  // (VARIANT_CURSOR). A selection crossing a block's edge collapses to its head.
+  _broadcastCursor(state) {
+    const p = state.field(projectionField);
+    const { anchor, head } = state.selection.main;
+    const h = composedToSource(p, head);
+    let a = composedToSource(p, anchor);
+    if (a.kind !== h.kind || a.id !== h.id) a = h;
+    if (h.kind === "file") {
+      this.socket.emit(SOCKET_MESSAGE_TYPE.INSTRUCTOR_CURSOR, { sessionId: this.sessionNumber, fileId: this.fileId, anchor: a.pos, head: h.pos });
+    } else {
+      this.socket.emit(SOCKET_MESSAGE_TYPE.VARIANT_CURSOR, {
+        sessionId: this.sessionNumber,
+        versionBlockId: h.id,
+        variantId: h.key,
+        anchor: a.pos,
+        head: h.pos,
+      });
+    }
+  }
+
+  _onProjectionBroken(problem) {
+    super._onProjectionBroken(problem);
+    // The server's copy is the truth and this tab can't tell what it sent wrong: the page locks it
+    // (like a stale tab), so a reload starts fresh.
+    this.active = false;
+    this.onOutOfStep?.();
+  }
+
+  // Keeps a composed range up to date while an async request is in flight.
+  _trackRange(from, to) {
+    const range = { from, to, release: () => this._trackedRanges.delete(range) };
+    this._trackedRanges.add(range);
+    return range;
+  }
+
+  // MARK: -- version blocks
+
+  addVariant(versionBlockId, variant) {
+    this.variantVersions.set(variant.id, variant.docVersion ?? 0);
+    this._apply({ projection: addVariant(this.projection, versionBlockId, variant.id, variant.code ?? ""), changes: null });
+  }
+
+  removeVariant(versionBlockId, variantId, fallback) {
+    this._apply(removeVariant(this.projection, versionBlockId, variantId, fallback));
+    resetHistory(this.view);
+  }
+
+  codeWithVariantAsPlaceholder(versionBlockId) {
+    return composeWithPlaceholder(this.projection, versionBlockId, "{{ANSWER}}");
+  }
+
+  // Turns the selected lines into a Version Block whose first variant holds them. The editor's
+  // text doesn't change; the file gets an empty placeholder line where the block sits.
+  async createNewVersionBlock({ from, to, autoStartExercise = false }) {
+    if (!this.active) return;
+    const trial = createBlock(this.projection, { id: -1, key: -1, from, to });
+    if (!trial) {
+      console.warn("Cannot create version block: selection contains an existing version block.");
+      window.alert("Cannot create a nested version block!");
+      return;
+    }
+    const variantCode = trial.variantText.toString();
+    const range = this._trackRange(from, to);
+    try {
+      const res = await fetch("/version-block", {
+        body: JSON.stringify({
+          lectureId: this.sessionNumber,
+          userId: getUserID(),
+          fileId: this.fileId,
+          anchor_pos: trial.anchor,
+          docVersion: this.docVersion,
+          variantCode,
+        }),
+        ...POST_JSON_REQUEST,
+      });
+      const { versionBlockId, variantId, error } = await res.json();
+      if (error) {
+        console.error("Failed to create version block:", error);
+        return;
+      }
+      if (!this.active) return;
+
+      // Positions may have moved while the request was in flight.
+      const created = createBlock(this.projection, { id: versionBlockId, key: variantId, from: range.from, to: range.to });
+      if (!created) {
+        console.error(`Version block #${versionBlockId}: its lines now overlap another block; not creating it.`);
+        return;
+      }
+      const variants = [{ id: variantId, name: "v0", code: variantCode, docVersion: 1 }];
+      this.blocks.set(versionBlockId, this._makeBlock(versionBlockId, variants));
+      this.variantVersions.set(variantId, 1);
+      const editId = this.docVersion++;
+      this._apply(created);
+      resetHistory(this.view);
+      this.socket.emit(SOCKET_MESSAGE_TYPE.VERSION_BLOCK_CREATED, {
+        sessionId: this.sessionNumber,
+        fileId: this.fileId,
+        versionBlockId,
+        from: created.anchor,
+        to: created.anchor,
+        variants,
+        edit: { id: editId, changes: created.fileChanges.toJSON(), ts: Date.now() },
+      });
+      // The instructor edited those lines while the request was in flight: bring the server's copy
+      // of the variant (which has the text from when they asked) up to date.
+      const text = created.variantText.toString();
+      if (text !== variantCode) {
+        this.variantVersions.set(variantId, 2);
+        this.socket.emit(SOCKET_MESSAGE_TYPE.VARIANT_EDIT, {
+          sessionId: this.sessionNumber,
+          versionBlockId,
+          variantId,
+          id: 1,
+          changes: ChangeSet.of([{ from: 0, to: variantCode.length, insert: text }], variantCode.length).toJSON(),
+          ts: Date.now(),
+        });
+      }
+      if (autoStartExercise) this.blocks.get(versionBlockId)._askStudents();
+    } catch (err) {
+      console.error("Failed to create version block:", err);
+    } finally {
+      range.release();
+    }
+  }
+
+  // useOriginalVariant: flatten to the block's earliest variant (variants are kept in creation
+  // order) rather than the selected one.
+  async dissolveVersionBlock(versionBlockId, { useOriginalVariant = false } = {}) {
+    if (!this.active) return;
+    const block = this.blocks.get(versionBlockId);
+    const b = getBlock(this.projection, versionBlockId);
+    if (!block || !b) return;
+    // Snapshot the file + the block's anchor BEFORE anything changes, for the historical view.
+    const before = { doc: this.projection.file.toString(), pos: b.anchor, docVersion: this.docVersion };
+    const result = await this._destroyVersionBlockBackend(versionBlockId, before);
+    if (!result) return;
+    this.activitiesManager?.markVersionBlockDeleted(versionBlockId);
+    if (result.finishedExerciseId != null) this.activitiesManager?.markExerciseFinishedSilently(result.finishedExerciseId);
+    if (!this.blocks.has(versionBlockId)) return;
+
+    const key = useOriginalVariant ? block.variants[0].id : getBlock(this.projection, versionBlockId).selected;
+    const dissolved = dissolveBlock(this.projection, versionBlockId, key);
+    block.dispose();
+    this.blocks.delete(versionBlockId);
+    const editId = this.docVersion++;
+    this._apply(dissolved);
+    resetHistory(this.view);
+    this.socket.emit(SOCKET_MESSAGE_TYPE.VERSION_BLOCK_DELETED, {
+      sessionId: this.sessionNumber,
+      fileId: this.fileId,
+      versionBlockId,
+      edit: { id: editId, changes: dissolved.fileChanges.toJSON(), ts: Date.now() },
     });
   }
 
+  // `before`: {doc, pos, docVersion} -- the file as it looked right before dissolving. Returns
+  // {finishedExerciseId} or null on failure.
+  async _destroyVersionBlockBackend(versionBlockId, before) {
+    try {
+      const res = await fetch(`/version-block/${versionBlockId}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...before, userId: getUserID() }),
+      });
+      const { ok, error, finishedExerciseId } = await res.json();
+      if (!ok || error) {
+        console.error("Failed to dissolve version block:", error);
+        return null;
+      }
+      return { finishedExerciseId: finishedExerciseId ?? null };
+    } catch (err) {
+      console.error("Failed to dissolve version block:", err);
+      return null;
+    }
+  }
+
+  endSession() {
+    this.active = false;
+    this.view.dispatch({ effects: this._editable.reconfigure([EditorView.editable.of(false), EditorState.readOnly.of(true)]) });
+    for (const block of this.blocks.values()) block.lock();
+  }
+
+  // MARK: -- polls
+
   // Snaps the selection (or, if none, the cursor's whole line) into a poll anchor, then forwards
-  // to the caller-supplied handler w/ the final {from, to, code}. Silently no-ops if the range
-  // overlaps an existing version block (not supported), or if there's truly nothing in the
-  // document to anchor to.
+  // {from, to, code} to the caller. Silently no-ops if the range overlaps a version block (not
+  // supported), or if there's nothing in the document to anchor to.
   requestCreatePoll({ from, to }) {
     if (!this.active) return;
-    // Trim leading/trailing whitespace so the anchor tightly bounds real code -- this keeps
-    // boundary-adjacent edits from landing inside the range, and lets it fully collapse (rather
-    // than leaving a whitespace-only remainder) if the code is later deleted. If the selection is
-    // entirely whitespace (e.g. a blank line), skip trimming instead of collapsing to empty --
-    // an all-whitespace anchor is fine.
+    // Trim whitespace so the anchor tightly bounds real code (unless it's all whitespace).
     const doc = this.view.state.doc;
     const raw = doc.sliceString(from, to);
     const lead = raw.match(/^\s*/)[0].length;
@@ -529,35 +930,24 @@ export class InstructorCodeEditor {
       from = trimmedFrom;
       to = trimmedTo;
     }
-
-    // Mark decorations can't be zero-width -- widen a fully empty anchor (cursor on a blank
-    // line) by a character, preferring the following line break, then the preceding one.
+    // Mark decorations can't be zero-width -- widen a fully empty anchor by a character.
     if (from === to) {
       if (to < doc.length) to += 1;
       else if (from > 0) from -= 1;
-      else return; // Nothing in the document at all -- nowhere to anchor.
+      else return;
     }
-
-    const decorations = this.view.state.field(versionBlocksField);
-    let overlapsVersionBlock = false;
-    decorations.between(from, to, () => { overlapsVersionBlock = true; return false; });
-    if (overlapsVersionBlock) return;
-
-    const code = doc.sliceString(from, to);
-    this.onCreatePollRequested?.({ from, to, code });
+    // Neither end may touch a block (including the newlines around it).
+    if (regions(this.projection).some((r) => from <= r.to + 1 && to >= r.from - 1)) return;
+    this.onCreatePollRequested?.({ from, to, code: doc.sliceString(from, to) });
   }
 
   startPollDraft({ from, to }) {
     this.abandonPollDraft(); // Guard against a second right-click before the first draft resolves.
-    this.view.dispatch({
-      effects: addPollMarkerEffect.of({ id: DRAFT_POLL_ID, from, to, isDraft: true }),
-    });
+    this.view.dispatch({ effects: addPollMarkerEffect.of({ id: DRAFT_POLL_ID, from, to, isDraft: true }) });
   }
 
   abandonPollDraft() {
-    this.view.dispatch({
-      effects: removePollMarkerEffect.of({ id: DRAFT_POLL_ID }),
-    });
+    this.view.dispatch({ effects: removePollMarkerEffect.of({ id: DRAFT_POLL_ID }) });
   }
 
   finalizePollDraft(exerciseId) {
@@ -567,89 +957,36 @@ export class InstructorCodeEditor {
     this.view.dispatch({ effects: addPollMarkerEffect.of({ id: exerciseId, from, to, isDraft: false, isOpen: true }) });
   }
 
-  // Reads the draft's CURRENT anchor at submit time, reflecting any edits made while the
-  // create panel was open.
+  // The draft's live {from, to} in this editor's (composed) text -- for positioning its popover.
+  // Null if there's no draft.
+  getPollDraftRange() {
+    return this.getPollAnchorRange(DRAFT_POLL_ID);
+  }
+
+  // The draft's CURRENT anchor at submit time, in FILE coordinates (what the server tracks), with
+  // the file's text -- stored with the poll so its historical view needs no history replay.
   getPollDraftAnchor() {
     const { from, to } = getPollMarkerPosition(this.view.state, DRAFT_POLL_ID);
     if (from == null) return null;
-    // `doc` (the file's text these positions refer to) is stored with the poll so its historical
-    // view can be shown later without replaying any history.
-    return { from, to, docVersion: this.getDocVersion(), fileId: this.fileId, doc: this.view.state.doc.toString() };
+    const p = this.projection;
+    const f = composedToSource(p, from);
+    const t = composedToSource(p, to);
+    if (f.kind !== "file" || t.kind !== "file") return null; // a block was created over it meanwhile
+    return { from: f.pos, to: t.pos, docVersion: this.getDocVersion(), fileId: this.fileId, doc: p.file.toString() };
   }
 
-  // Live doc position of an already-created poll's marker, looked up by id (so it reflects any
-  // edits made since the poll was created). Returns null if the poll has no marker (e.g. a
-  // poll whose anchored code was later entirely deleted).
-  getPollAnchorPosition(id) {
-    const { from } = getPollMarkerPosition(this.view.state, id);
-    return from;
-  }
-
-  // Live [from, to) span of an already-created poll's marker, looked up by id -- used to fit the
-  // active-poll popover beside the widest line of the anchored code. Returns null if the poll has
-  // no marker.
-  getPollAnchorRange(id) {
-    const { from, to } = getPollMarkerPosition(this.view.state, id);
-    return from == null ? null : { from, to };
-  }
-
-  // Scrolls a poll's anchored code into view -- used before opening the active-poll popover so
-  // the code is on-screen (e.g. on page load, before the editor's viewport has ever been near
-  // the anchor, or when a poll is created live while the viewer is already looking elsewhere).
-  scrollToPollMarker(id) {
-    scrollPollMarkerIntoView(this.view, id);
-  }
-
-  // Mounts a popover panel as a CodeMirror decoration anchored to doc position `at`, keyed by
-  // `key` (replacing any existing popover under the same key). `getRange()` (optional) returns
-  // the live `{from, to}` span the popover should fit itself beside, re-read on every
-  // reposition. `mount(anchorEl, view)` appends the panel's DOM into `anchorEl`;
-  // `unmount(anchorEl)` is called when the popover is hidden or its anchor is torn down (e.g.
-  // scrolled far out of view).
-  showPollPopover({ key, at, getRange, mount, unmount }) {
-    this.view.dispatch({ effects: showPollPopoverEffect.of({ key, at, getRange, mount, unmount }) });
-  }
-
-  hidePollPopover(key) {
-    this.view.dispatch({ effects: hidePollPopoverEffect.of({ key }) });
-  }
-
-  // Highlights the draft's code range the same way hovering its gutter "?" icon does --
-  // used while the poll-create popover is open for a code-anchored draft.
+  // Highlights the draft's code range the same way hovering its gutter "?" icon does.
   setPollDraftHighlighted(highlighted) {
-    this.view.dispatch({
-      effects: highlighted ? setPollHover.of(DRAFT_POLL_ID) : clearPollHover.of(null),
-    });
-  }
-
-  // Toggles the "lightly highlighted" state for the poll whose sidebar view is currently open.
-  setPollHighlightOpen(id) {
-    this.view.dispatch({
-      effects: id != null ? setPollPanelOpen.of(id) : clearPollPanelOpen.of(null),
-    });
-  }
-
-  getVersionBlock(id) {
-    return this.versionBlocks[id];
-  }
-
-  // Scrolls a version block's anchored code into view -- used when it's selected from the
-  // activities sidebar, mirroring scrollToPollMarker for polls.
-  scrollToVersionBlock(versionBlockId) {
-    const widget = this.versionBlocks[versionBlockId];
-    if (!widget) return;
-    scrollIntoViewAccurate(this.view, () => widget.getPosition(this.view.state).from);
+    this.view.dispatch({ effects: highlighted ? setPollHover.of(DRAFT_POLL_ID) : clearPollHover.of(null) });
   }
 
   // Like scrollToVersionBlock, but leaves the scroll position alone if the block's top is already
-  // on screen -- e.g. after adding a variant from the sidebar, where a jump would be jarring if
-  // the instructor can already see it. Checked on the next frame so a just-unhidden editor (tab
-  // switch) has been laid out first.
+  // on screen. Checked on the next frame so a just-unhidden editor has been laid out first.
   revealVersionBlock(versionBlockId) {
     requestAnimationFrame(() => {
-      const widget = this.versionBlocks[versionBlockId];
-      if (!widget) return;
-      const el = widget.container;
+      const block = this.blocks.get(versionBlockId);
+      if (!block) return;
+      const el = block.toolbarEl;
       if (el?.isConnected) {
         const box = el.getBoundingClientRect();
         const pane = this.view.scrollDOM.getBoundingClientRect();
@@ -658,371 +995,46 @@ export class InstructorCodeEditor {
       this.scrollToVersionBlock(versionBlockId);
     });
   }
-
-  getDocVersion() {
-    return this.docVersion;
-  }
-
-  // useOriginalVariant: replace the block with its earliest variant's code (variants are kept in
-  // creation order) rather than the currently-selected one's.
-  async dissolveVersionBlock(versionBlockId, { useOriginalVariant = false } = {}) {
-    if (!this.active) return;
-    const widget = this.versionBlocks[versionBlockId];
-    // Snapshot the file + the widget's position BEFORE anything changes, for the historical view.
-    const before = {
-      doc: this.view.state.doc.toString(),
-      pos: widget?.getPosition(this.view.state)?.from ?? null,
-      docVersion: this.getDocVersion(),
-    };
-    const finishedExerciseId = await this._destroyVersionBlockBackend(versionBlockId, before);
-    this.activitiesManager?.markVersionBlockDeleted(versionBlockId);
-    if (finishedExerciseId != null) {
-      this.activitiesManager?.markExerciseFinishedSilently(finishedExerciseId);
-    }
-
-    delete this.versionBlocks[versionBlockId];
-
-    let {from, to} = widget.getPosition(this.view.state);
-    if (from == null) {
-      console.log("Version block deleted, but not present in editor:", widget);
-      return;
-    }
-    const variant = useOriginalVariant ? widget?.variants[0] : widget?.getActiveVariant();
-    const code = variant?.editor?.currentCode() ?? "";
-
-    // Need to do this in two separate transactions, for some reason!
-    this.view.dispatch({
-      effects: removeVersionBlockEffect.of({ versionBlockId }),
-    });
-    this.view.dispatch({
-      changes: { from, to, insert: code },
-    });
-  }
-
-  currentCode() {
-    const state = this.view.state;
-    const doc = state.doc;
-    const decorations = state.field(versionBlocksField);
-
-    let result = "";
-    let pos = 0;
-
-    decorations.between(0, doc.length, (from, to, deco) => {
-      result += doc.sliceString(pos, from);
-      result += deco.spec.widget.getActiveVariant().editor.currentCode();
-      pos = to;
-    });
-
-    result += doc.sliceString(pos, doc.length);
-    return result;
-  }
-
-  getSelectedCode() {
-    const state = this.view.state;
-    const doc = state.doc;
-    let { from, to } = state.selection.main;
-    if (from === to) return "";
-
-    // Select the whole lines
-    from = doc.lineAt(from).from;
-    to = doc.lineAt(to).from == to ? to - 1 : doc.lineAt(to).to;
-
-    const decorations = state.field(versionBlocksField);
-    let result = "";
-    let pos = from;
-
-    decorations.between(from, to, (dFrom, dTo, deco) => {
-      result += doc.sliceString(pos, Math.max(pos, dFrom));
-      result += deco.spec.widget.getActiveVariant().editor.currentCode();
-      pos = dTo;
-    });
-
-    result += doc.sliceString(pos, to);
-    return result;
-  }
-
-  codeWithVariantAsPlaceholder(targetVersionBlockId) {
-    const state = this.view.state;
-    const doc = state.doc;
-    const decorations = state.field(versionBlocksField);
-
-    let result = "";
-    let pos = 0;
-
-    decorations.between(0, doc.length, (from, to, deco) => {
-      result += doc.sliceString(pos, from);
-      result += deco.spec.widget.versionBlockId === targetVersionBlockId
-        ? "{{ANSWER}}"
-        : deco.spec.widget.getActiveVariant().editor.currentCode();
-      pos = to;
-    });
-
-    result += doc.sliceString(pos, doc.length);
-    return result;
-  }
-
-  endSession() {
-    this.active = false;
-    this.view.dispatch({
-      effects: StateEffect.appendConfig.of([EditorView.editable.of(false), EditorState.readOnly.of(true)]),
-    });
-    for (const widget of Object.values(this.versionBlocks)) {
-      widget.lock();
-    }
-  }
-
-  async createNewVersionBlock({ variantCode, from, to, autoStartExercise = false }) {
-    if (!this.active) return;
-    // Step 0: Make sure we're not creating nested version blocks!
-    const decorations = this.view.state.field(versionBlocksField);
-    let containsExistingBlock = false;
-    decorations.between(from, to, () => { containsExistingBlock = true; return false; });
-    if (containsExistingBlock) {
-      console.warn("Cannot create version block: selection contains an existing version block.");
-      window.alert("Cannot create a nested version block!");
-      return;
-    }
-
-    const currentVersion = this.getDocVersion();
-    try {
-      // Step 1: create on the backend.
-      const state = this.view.state;
-      const lineFrom = state.doc.lineAt(from).from;
-      const lineTo = state.doc.lineAt(Math.min(to, state.doc.length - 1)).to;
-      const currentDocVersion = this.getDocVersion();
-      const res = await fetch("/version-block", {
-        body: JSON.stringify({ lectureId: this.sessionNumber, userId: getUserID(), fileId: this.fileId, anchor_pos: from, docVersion: currentDocVersion, variantCode }),
-        ...POST_JSON_REQUEST,
-      });
-      const { versionBlockId, variantId, error } = await res.json();
-      if (error) { console.error("Failed to create version block:", error); return; }
-
-      // Step 2: Create a VersionBlockWidget w/ the default variant and add it to the UI.
-      const variants = [{ id: variantId, name: "v0", code: variantCode, docVersion: 1 }];
-      const widget = new VersionBlockWidget({
-          versionBlockId,
-          variants,
-          socket: this.socket,
-          sessionNumber: this.sessionNumber,
-          activitiesManager: this.activitiesManager,
-          getInstructorCode: () => this.codeWithVariantAsPlaceholder(versionBlockId),
-          view: this.view,
-          onDissolve: (opts) => this.dissolveVersionBlock(versionBlockId, opts),
-          onSelectionChange: () => this.onVariantSelectionChange?.(),
-        });
-      this.versionBlocks[versionBlockId] = widget;
-      const isAtDocEnd = lineTo >= state.doc.length;
-      this.view.dispatch({
-        changes: { from: lineFrom, to: lineTo, insert: isAtDocEnd ? "\n" : "" },
-        effects: addVersionBlockEffect.of({from: lineFrom, to: lineFrom, widget}),
-      });
-
-      // Step 3: Broadcast out to the students
-      this.socket.emit(SOCKET_MESSAGE_TYPE.VERSION_BLOCK_CREATED, { sessionId: this.sessionNumber, fileId: this.fileId, versionBlockId, from: lineFrom, to: lineFrom, variants });
-
-      if (autoStartExercise) widget._askStudents();
-    } catch (err) {
-      console.error("Failed to create version block:", err);
-    }
-  }
-
-  // `before`: {doc, pos, docVersion} -- the file as it looked right before dissolving.
-  async _destroyVersionBlockBackend(versionBlockId, before) {
-    let finishedExerciseId = null;
-    try {
-      const res = await fetch(`/version-block/${versionBlockId}`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...before, userId: getUserID() }),
-      });
-      const { ok, error, finishedExerciseId: id } = await res.json();
-      if (!ok || error) { console.error("Failed to dissolve version block:", error); return null; }
-      finishedExerciseId = id ?? null;
-    } catch (err) {
-      console.error("Failed to dissolve version block:", err); return null;
-    }
-
-    this.socket.emit(SOCKET_MESSAGE_TYPE.VERSION_BLOCK_DELETED, {
-      sessionId: this.sessionNumber,
-      versionBlockId,
-    });
-    return finishedExerciseId;
-  }
-
-
-  broadcastInstructorChanges(viewUpdate) {
-    if (!this.active) return;
-
-    if (viewUpdate.docChanged) {
-      viewUpdate.transactions.forEach((tr) => {
-        // if (!tr.annotation(Transaction.userEvent)) return;
-        // let userEvent = tr.annotation(Transaction.userEvent);
-        this.socket.emit(SOCKET_MESSAGE_TYPE.INSTRUCTOR_EDIT, {
-          sessionId: this.sessionNumber,
-          fileId: this.fileId,
-          id: this.docVersion,
-          changes: tr.changes.toJSON(),
-          ts: Date.now(),
-        });
-        this.docVersion++;
-      });
-    }
-    // If the cursor position might have changed, send out the current one.
-    if (
-      viewUpdate.docChanged ||
-      viewUpdate.transactions.some((tr) => tr.isUserEvent("select"))
-    ) {
-      let { anchor, head } = viewUpdate.state.selection.main;
-      this.socket.emit(SOCKET_MESSAGE_TYPE.INSTRUCTOR_CURSOR, {
-        sessionId: this.sessionNumber,
-        fileId: this.fileId,
-        anchor,
-        head,
-      });
-    }
-
-    if (viewUpdate.focusChanged && !viewUpdate.view.hasFocus) {
-      this.socket.emit(SOCKET_MESSAGE_TYPE.INSTRUCTOR_CURSOR, {
-        sessionId: this.sessionNumber,
-        fileId: this.fileId,
-        anchor: -1,
-        head: -1,
-      });
-    }
-  }
 }
 
-// MARK: Variant Editor
-export class VariantCodeEditor {
-  constructor({ node, socket, doc, sessionNumber, versionBlockId, variantId, docVersion = 0 }) {
-    this.socket = socket;
-    this.sessionNumber = sessionNumber;
-    this.versionBlockId = versionBlockId;
-    this.variantId = variantId;
-    this.docVersion = docVersion;
-    // Every change before this version has been durably written by the server.
-    this.persistedVersion = docVersion;
-    this._onPersisted = ({ variantId: persistedVariantId, version }) => {
-      if (persistedVariantId === this.variantId) this.persistedVersion = Math.max(this.persistedVersion, version);
-    };
-    socket.on(SOCKET_MESSAGE_TYPE.DOC_PERSISTED, this._onPersisted);
-
-    const state = EditorState.create({
-      doc: doc ?? "",
+// MARK: Historical Editor (read-only)
+// A frozen snapshot of the instructor's file at some point in the past, showing just the ONE
+// activity (poll or code exercise) whose live anchor is gone. Nothing here is ever sent anywhere.
+export class HistoricalCodeEditor extends ComposedCodeEditor {
+  constructor({ node, doc }) {
+    super();
+    this.fileId = null;
+    this._init({
+      node,
+      doc,
+      versionBlocks: [],
+      makeBlock: () => null,
       extensions: [
-        minimalSetup,
-        python(),
-        indentUnit.of("    "),
-        keymap.of([indentWithTab]),
-        EditorView.lineWrapping,
-        EditorView.updateListener.of(this.broadcastVariantChanges.bind(this)),
-      ],
-    });
-
-    this.view = new EditorView({ state, parent: node });
-    this.active = true;
-  }
-
-  lock() {
-    this.active = false;
-    this.view.dispatch({
-      effects: StateEffect.appendConfig.of([EditorView.editable.of(false), EditorState.readOnly.of(true)]),
-    });
-  }
-
-  broadcastVariantChanges(viewUpdate) {
-    if (!this.active) return;
-
-    if (viewUpdate.docChanged) {
-      viewUpdate.transactions.forEach((tr) => {
-        this.socket.emit(SOCKET_MESSAGE_TYPE.VARIANT_EDIT, {
-          sessionId: this.sessionNumber,
-          versionBlockId: this.versionBlockId,
-          variantId: this.variantId,
-          id: this.docVersion,
-          changes: tr.changes.toJSON(),
-          ts: Date.now(),
-        });
-        this.docVersion++;
-      });
-    }
-
-    if (viewUpdate.docChanged || viewUpdate.transactions.some((tr) => tr.isUserEvent("select"))) {
-      const { anchor, head } = viewUpdate.state.selection.main;
-      this.socket.emit(SOCKET_MESSAGE_TYPE.VARIANT_CURSOR, {
-        sessionId: this.sessionNumber,
-        versionBlockId: this.versionBlockId,
-        variantId: this.variantId,
-        anchor,
-        head,
-      });
-    }
-
-    if (viewUpdate.focusChanged && !viewUpdate.view.hasFocus) {
-      this.socket.emit(SOCKET_MESSAGE_TYPE.VARIANT_CURSOR, {
-        sessionId: this.sessionNumber,
-        versionBlockId: this.versionBlockId,
-        variantId: this.variantId,
-        anchor: -1,
-        head: -1,
-      });
-    }
-  }
-
-  currentCode() {
-    return this.view.state.doc.toString();
-  }
-
-  destroy() {
-    clearTimeout(this._saveTimer);
-    this.socket.off(SOCKET_MESSAGE_TYPE.DOC_PERSISTED, this._onPersisted);
-    this.view.destroy();
-  }
-}
-
-
-// MARK: Variant Following Editor
-export class VariantCodeFollowingEditor {
-  constructor({ node, doc, variantId, docVersion = 0 }) {
-    this.variantId = variantId;
-    this.docVersion = docVersion;
-
-    const state = EditorState.create({
-      doc: doc ?? "",
-      extensions: [
-        minimalSetup,
-        python(),
-        indentUnit.of("    "),
-        keymap.of([indentWithTab]),
-        ...followInstructorExtensions,
+        ...basicExtensions,
         EditorView.editable.of(false),
         EditorState.readOnly.of(true),
-        EditorView.lineWrapping,
+        capLength,
+        ...pollMarkerExtensions(null),
+        ...pollPopoverExtensions(),
       ],
     });
-
-    this.view = new EditorView({ state, parent: node });
   }
 
-  currentCode() {
-    return this.view?.state?.doc?.toString();
+  // Places a poll marker at the given historical position (the caller opens its popover).
+  renderPollMarker({ id, from, to, isOpen = false, scroll = true }) {
+    this.view.dispatch({ effects: addPollMarkerEffect.of({ id, from, to, isDraft: false, isOpen }) });
+    if (scroll) scrollIntoViewAccurate(this.view, () => from);
   }
 
-  handleInstructorEdit({changes, id}) {
-    if (id !== this.docVersion) {
-      alert("Error: out of sync. Please reload the page");
-    }
-    // console.log("Normal dispatch for change: ", id);
-    // We're good now!
-    changes = ChangeSet.fromJSON(changes);
-    this.docVersion++;
-    this.view.dispatch({ changes });
-  }
-
-  handleInstructorCursorChange({anchor, head}) {
-    if (anchor > this.view.state.doc.length) return;
-    if (head > this.view.state.doc.length) return;
-    this.view.dispatch({ effects: setInstructorSelection.of({ anchor, head }) });
+  // Shows a read-only version block (its variants switchable) at file position `from`.
+  renderVersionBlock({ from, variants }) {
+    const id = "historical";
+    const own = variants.find((v) => v.isOwnAnswer);
+    this.blocks.set(id, new ReadOnlyVersionBlock({ id, variants, host: this }));
+    this._apply(
+      addBlock(this.projection, { id, anchor: from, variants: variants.map((v) => [v.id, v.code ?? ""]), selected: (own ?? variants[0]).id }),
+    );
+    scrollIntoViewAccurate(this.view, () => this.blocks.get(id).getPosition().from);
   }
 }
 
@@ -1054,13 +1066,7 @@ export class ReviewCodeEditor {
   }
 
   reset() {
-    this.view.dispatch({
-      changes: {
-        from: 0,
-        to: this.view.state.doc.length,
-        insert: Text.empty.toString(),
-      },
-    });
+    this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert: Text.empty.toString() } });
   }
 
   currentCode() {
@@ -1068,12 +1074,6 @@ export class ReviewCodeEditor {
   }
 
   replaceContents(newCode) {
-    this.view.dispatch({
-      changes: {
-        from: 0,
-        to: this.view.state.doc.length,
-        insert: newCode,
-      },
-    });
+    this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert: newCode } });
   }
 }

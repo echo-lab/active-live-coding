@@ -101,8 +101,8 @@ async function connect(url, auth) {
 
 // MARK: Instructor
 // Stands in for one instructor tab: creates (or reopens) a lecture over REST the way instructor.js
-// does, connects with handshake auth, and sends edits the way InstructorCodeEditor /
-// VariantCodeEditor do -- each one tagged with the doc version it applies on top of. It keeps its
+// does, connects with handshake auth, and sends edits the way InstructorCodeEditor does (to a file or
+// a variant) -- each one tagged with the doc version it applies on top of. It keeps its
 // own copy of every doc it edits, so tests can say "insert X at 5" without tracking versions.
 export class TestInstructor {
   static async open(serverUrl, { sessionName = `test-${randomUUID().slice(0, 8)}`, userId = randomUUID() } = {}) {
@@ -171,29 +171,38 @@ export class TestInstructor {
     });
   }
 
-  // POST /version-block + VERSION_BLOCK_CREATED, as InstructorCodeEditor.createVersionBlock does.
+  // POST /version-block + VERSION_BLOCK_CREATED, as InstructorCodeEditor.createNewVersionBlock does:
+  // the line at `anchorPos` becomes the block's empty placeholder line (its text goes with
+  // VERSION_BLOCK_CREATED as the carving edit), and `variantCode` is the first variant's code.
   async createVersionBlock({ anchorPos, variantCode, fileId = this.mainFileId }) {
-    const { version } = this.files.get(fileId);
+    const doc = this.files.get(fileId);
     const res = await this.http.post("/version-block", {
       lectureId: this.sessionNumber,
       userId: this.userId,
       fileId,
       anchor_pos: anchorPos,
-      docVersion: version,
+      docVersion: doc.version,
       variantCode,
     });
     if (res.error) throw new Error(`POST /version-block failed: ${res.error}`);
     this.variants.set(res.variantId, { text: Text.of(variantCode.split("\n")), version: 1 });
+    const line = doc.text.lineAt(anchorPos);
+    const atEnd = line.to === doc.text.length;
+    const carve = ChangeSet.of([{ from: line.from, to: line.to, insert: atEnd ? "\n" : "" }], doc.text.length);
+    const edit = { id: doc.version, changes: carve.toJSON(), ts: Date.now() };
+    doc.text = carve.apply(doc.text);
+    doc.version++;
     const variants = [{ id: res.variantId, name: "v0", code: variantCode, docVersion: 1 }];
     this.socket.emit(SOCKET_MESSAGE_TYPE.VERSION_BLOCK_CREATED, {
       sessionId: this.sessionNumber,
       fileId,
       versionBlockId: res.versionBlockId,
-      from: anchorPos,
-      to: anchorPos,
+      from: line.from,
+      to: line.from,
       variants,
+      edit,
     });
-    return res; // {versionBlockId, variantId}
+    return { ...res, anchor: line.from }; // {versionBlockId, variantId, anchor}
   }
 
   // POST /file (the server broadcasts FILE_CREATED itself). Returns the new file's id.

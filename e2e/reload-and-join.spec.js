@@ -1,6 +1,6 @@
 import {
   test, expect, openStudent, setEditorText, expectEditorText, versionBlocks, createPoll, livePoll,
-  createCodeExercise, answerEditor, submitCodeAnswer, reloadInstructor, reloadStudent,
+  createCodeExercise, expectBlockText, submitCodeAnswer, reloadInstructor, reloadStudent,
 } from "./fixtures.js";
 
 const CODE = "def double(x):\n    return x\n\nprint(double(2))";
@@ -17,7 +17,7 @@ test("a student who joins late sees the live poll and code exercise", async ({ s
   await expect(livePoll(student)).toContainText("What does this print?");
   const block = versionBlocks(student);
   await expect(block).toHaveCount(1);
-  await expect(answerEditor(block)).toContainText("return x");
+  await expectBlockText(student, "return x");
   await expect(student.locator("#code-containers")).toContainText("print(double(2))");
 });
 
@@ -30,7 +30,7 @@ test("a student who reloads keeps their submitted answers", async ({ student, le
   await reloadStudent(student, lectureId);
   await expect(livePoll(student).getByPlaceholder("Your answer...")).toHaveValue("4");
   await expect(livePoll(student)).toContainText("Submitted");
-  await expect(answerEditor(versionBlocks(student))).toContainText("return 2 * x");
+  await expectBlockText(student, "return 2 * x");
   await expect(versionBlocks(student).getByRole("button", { name: "Resubmit" })).toBeVisible();
 });
 

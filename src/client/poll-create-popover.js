@@ -10,11 +10,14 @@ import { PollMcqBuilder } from "./activities-panel.js";
 // dismisses it -- it stays open through clicks elsewhere on the page so it doesn't
 // disappear mid-edit.
 export class PollCreatePopover {
-  constructor({ manager, getCurrentCode, onAbandonDraft, getPollDraftAnchor, onHighlightChange, showPollPopover, hidePollPopover, coordinator }) {
+  constructor({ manager, getCurrentCode, onAbandonDraft, getPollDraftAnchor, getPollDraftRange, onHighlightChange, showPollPopover, hidePollPopover, coordinator }) {
     this._manager = manager;
     this._getCurrentCode = getCurrentCode;
     this._onAbandonDraft = onAbandonDraft;
+    // Where the draft's code is: in the file (what's sent to the server) vs. on screen (where the
+    // popover goes -- these differ when a Version Block above it shows a variant).
     this._getPollDraftAnchor = getPollDraftAnchor;
+    this._getPollDraftRange = getPollDraftRange;
     this._onHighlightChange = onHighlightChange;
     this._showPollPopover = showPollPopover;
     this._hidePollPopover = hidePollPopover;
@@ -38,7 +41,7 @@ export class PollCreatePopover {
     this._showPollPopover({
       key: this._anchorKey,
       at,
-      getRange: () => this._getPollDraftAnchor?.(),
+      getRange: () => this._getPollDraftRange?.(),
       mount: (containerEl) => this._build({ container: containerEl, anchored: true }),
       unmount: () => {},
     });

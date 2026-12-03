@@ -1,5 +1,4 @@
 import { InstructorCodeEditor, StudentCodeEditor } from "./code-editors.js";
-import { versionBlocksField } from "./cm-version-widget.js";
 import { FileTabBar } from "./file-tabs.js";
 import { FileTreeView } from "./file-tree.js";
 import { INSTRUCTOR_AWARENESS, getFollowOffscreenMode, setFollowOffscreenMode } from "./instructor-awareness-config.js";
@@ -403,8 +402,8 @@ export class InstructorWorkspace extends Workspace {
   _selectedVariants() {
     const selected = {};
     for (const editor of this.editors.values()) {
-      for (const [id, widget] of Object.entries(editor.versionBlocks ?? {})) {
-        if (widget.selectedVariantId != null) selected[id] = widget.selectedVariantId;
+      for (const block of editor.allVersionBlocks()) {
+        if (block.selectedVariantId != null) selected[block.versionBlockId] = block.selectedVariantId;
       }
     }
     return selected;
@@ -413,6 +412,7 @@ export class InstructorWorkspace extends Workspace {
   _createEditor(file, node, versionBlocks) {
     return new InstructorCodeEditor({
       onVariantSelectionChange: () => this._broadcastView(),
+      onOutOfStep: () => this.dispatchEvent(new CustomEvent("outofstep")),
       node,
       socket: this.socket,
       doc: file.doc,
@@ -482,12 +482,13 @@ export class InstructorWorkspace extends Workspace {
 // (followOffscreenMode, Settings panel): "cues" shows the same edge bars; "scroll" scrolls the editor to
 // keep the instructor in view.
 export class StudentWorkspace extends Workspace {
-  constructor({ socket = null, mode = "live", instructorView = null, onOpenPollMarker, makeVersionBlockWidget = null, ...rest }) {
+  constructor({ socket = null, mode = "live", instructorView = null, onOpenPollMarker, readOnlyVersionBlocks = false, ...rest }) {
     super({ ...rest, editableTree: false });
     this.socket = socket;
     this.mode = mode;
     this.onOpenPollMarker = onOpenPollMarker;
-    this.makeVersionBlockWidget = makeVersionBlockWidget;
+    // Show version blocks as plain switchable snapshots, not the student's (the admin replay).
+    this.readOnlyVersionBlocks = readOnlyVersionBlocks;
     this.lastInstructorView = instructorView;
     this.followOffscreenMode = getFollowOffscreenMode();
     // Joining mid-exercise opens the student's own answer (see _autoSelectAnswer), so they start
@@ -535,7 +536,7 @@ export class StudentWorkspace extends Workspace {
   }
 
   // A new code exercise: bring its block into view if it's off screen in the open file, and if it
-  // switched the student to "My Answer" (see StudentVersionBlockWidget), stop following.
+  // switched the student to "My Answer" (see StudentVersionBlock), stop following.
   _bindActivitiesManager(manager) {
     if (this._followBoundManager !== manager && this.mode === "live") {
       this._onExerciseCreated ??= ({ detail: { exercise } }) => {
@@ -646,8 +647,7 @@ export class StudentWorkspace extends Workspace {
     }
     if (!this._edgeBarsActive() && !this._autoScrollActive()) return;
     if (editor && versionBlockId != null) {
-      const pos = editor.getVersionBlock(versionBlockId)?.getPosition(editor.view.state);
-      const from = pos?.from ?? pos;
+      const from = editor.getVersionBlock(versionBlockId)?.getPosition(editor.view.state).from;
       if (typeof from === "number") editor.view.dispatch({ effects: instructorActivityEffect.of(from) });
     }
   }
@@ -685,11 +685,10 @@ export class StudentWorkspace extends Workspace {
     this._applyInstructorVariants();
   }
 
-  // Every version block widget that follows the instructor (the replay page mounts instructor-style
-  // widgets instead, which don't).
+  // Every version block that follows the instructor (the replay page's read-only blocks don't).
   _studentWidgets() {
     return this.allEditors()
-      .flatMap((editor) => editor.versionBlocks ?? [])
+      .flatMap((editor) => editor.allVersionBlocks())
       .filter((widget) => typeof widget.selectVariantById === "function");
   }
 
@@ -741,12 +740,12 @@ export class StudentWorkspace extends Workspace {
       fileId: file.id,
       fileName: file.name,
       sessionId: this.sessionNumber,
-      extraExtensions: [versionBlocksField, ...awareness],
+      extraExtensions: awareness,
       versionBlocks,
       activitiesManager: this.activitiesManager,
       onOpenPollMarker: this.onOpenPollMarker,
       reviewMode: this.mode === "review",
-      makeVersionBlockWidget: this.makeVersionBlockWidget,
+      readOnlyVersionBlocks: this.readOnlyVersionBlocks,
       versionBlockOptions: {
         onUserSelect: () => this.setFollowing(false),
         autoSelectAnswer: (ex) => this._autoSelectAnswer(ex),

@@ -1,4 +1,4 @@
-import { test, expect, setEditorText, expectEditorText, versionBlocks, createCodeExercise, answerEditor, submitCodeAnswer } from "./fixtures.js";
+import { test, expect, setEditorText, expectEditorText, versionBlocks, createCodeExercise, expectBlockText, submitCodeAnswer } from "./fixtures.js";
 
 const CODE = "def double(x):\n    return x\n\nprint(double(2))";
 
@@ -14,7 +14,7 @@ test("code exercise: student submits a variant, instructor adds it as a variant"
   const studentBlock = versionBlocks(student);
   await expect(studentBlock).toHaveCount(1);
   await expect(studentBlock.locator(".cm-version-block-tab.my-answer")).toBeVisible();
-  await expect(answerEditor(studentBlock)).toContainText("return x");
+  await expectBlockText(student, "return x");
   await submitCodeAnswer(student, studentBlock, "def double(x):\n    return x * 2");
 
   // The instructor sees the submission come in. While live, the panel hides it until asked.
@@ -36,6 +36,6 @@ test("code exercise: student submits a variant, instructor adds it as a variant"
   // Adding the response as a variant adds a tab to the block, for the instructor and the student.
   await responses.getByTitle("Add to code editor as a new variant").click();
   await expect(tabs).toHaveCount(tabCountBefore + 1);
-  await expect(block.locator(".cm-version-block-editor:visible .cm-content")).toContainText("return x * 2");
+  await expectBlockText(instructor, "return x * 2");
   await expect(studentBlock.locator(".cm-version-block-tab:not(.my-answer)")).toHaveCount(tabCountBefore + 1);
 });

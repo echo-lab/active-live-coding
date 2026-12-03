@@ -9,6 +9,7 @@ const TRACKED_EVENTS = [
   SOCKET_MESSAGE_TYPE.EXERCISE_FINISHED,
   SOCKET_MESSAGE_TYPE.STUDENT_SUBMITTED,
   SOCKET_MESSAGE_TYPE.VERSION_BLOCK_CREATED,
+  SOCKET_MESSAGE_TYPE.VERSION_BLOCK_DELETED,
   SOCKET_MESSAGE_TYPE.VARIANT_ADDED,
   SOCKET_MESSAGE_TYPE.INSTRUCTOR_OUT_OF_SYNC,
 ];
@@ -110,6 +111,9 @@ export class SimulatedStudent extends EventEmitter {
         this.receivedEvents.push({ type, payload, receivedAt });
         if (type === SOCKET_MESSAGE_TYPE.INSTRUCTOR_OUT_OF_SYNC) this.outOfSyncCount++;
         this.emit(type, payload, receivedAt);
+        // Creating/dissolving a version block carries its file edit (carving the placeholder line, or
+        // putting the code back) -- applied like any other.
+        if (payload?.edit && payload.fileId != null) this.#handleInstructorEdit({ ...payload.edit, fileId: payload.fileId });
       });
     }
   }

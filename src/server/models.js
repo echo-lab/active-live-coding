@@ -185,7 +185,7 @@ export class LectureSession extends Model {
     );
 
     // Append the viewing student's own submitted answer (if any) as a trailing pseudo-variant,
-    // mirroring the "My Answer" tab pinned last in the live StudentVersionBlockWidget.
+    // mirroring the "My Answer" tab pinned last in the live StudentVersionBlock.
     if (studentId) {
       const response = await ExerciseResponse.findOne({
         where: { ClassExerciseId: exercise.id, student_id: studentId },

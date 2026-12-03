@@ -5,7 +5,6 @@ import "../style-side-panel.css";
 import "./style-admin.css";
 
 import { GET_JSON_REQUEST, createNoopSocket } from "../utils.js";
-import { setVersionBlockReadOnly, VersionBlockWidget } from "../cm-version-widget.js";
 import { StudentActivitiesManager } from "../activities-manager.js";
 import { LectureFileSystem } from "../file-system.js";
 import { StudentWorkspace } from "../workspace.js";
@@ -20,7 +19,6 @@ import {
 import { createReplayActivitiesSidebar } from "./replay-activities-sidebar.js";
 
 // Widgets in this page are always frozen historical snapshots -- never a live doc to protect.
-setVersionBlockReadOnly(true);
 
 const mainEl = document.querySelector("#replay-main");
 const followBtn = document.querySelector("#follow-instructor-btn");
@@ -59,13 +57,6 @@ function showError(message) {
   errorEl.hidden = false;
 }
 
-// Mounts a real, instructor-style read-only VersionBlockWidget -- only the variants the
-// instructor actually created as of the current scrub time, never a per-student pseudo-variant.
-// Browsing student responses happens in the sidebar instead, same as the live instructor's
-// "add as variant" being a deliberate action rather than something that happens automatically.
-function makeVersionBlockWidget({ versionBlockId, variants, view }) {
-  return new VersionBlockWidget({ versionBlockId, variants, view, readOnly: true });
-}
 
 const sidebar = createReplayActivitiesSidebar({
   onScrollToExercise: (ex) => {
@@ -259,7 +250,9 @@ async function load() {
     treePanelEl: document.querySelector("#file-tree-panel"),
     sessionNumber: data.id,
     mode: "review",
-    makeVersionBlockWidget,
+    // Version blocks show only the variants the instructor had created as of the scrub time, never
+    // a per-student answer -- browsing student responses happens in the sidebar instead.
+    readOnlyVersionBlocks: true,
   });
   workspace.addEventListener("followchange", ({ detail: { following } }) => {
     followBtn.hidden = following;

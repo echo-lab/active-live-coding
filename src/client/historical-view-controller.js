@@ -1,4 +1,4 @@
-import { HistoricalCodeEditor } from "./historical-code-editor.js";
+import { HistoricalCodeEditor } from "./code-editors.js";
 import { PollPopoverCoordinator } from "./poll-popover-coordinator.js";
 import { GET_JSON_REQUEST } from "./utils.js";
 

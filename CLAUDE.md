@@ -16,7 +16,7 @@ Glossary (use these terms; code names in parentheses):
 - Exercise: the umbrella term for anything students respond to, either a poll or a code exercise (`ClassExercise`, distinguished by `type`). The "activities panel" is just the UI that lists exercises; "activity" means the same thing as exercise.
 - Poll: a question students answer in a popover. Free-response by default, with optional multiple choices. It is one concept, but it is stored as two types: `type: "POLL"` (free-response) or `type: "POLL_MCQ"` (two or more choices). Code that handles polls must check for both.
 - Code exercise: an exercise built on a Version Block (`type: "CODE_VARIANT"`).
-- Version Block: a region of the instructor's file that holds alternative versions of the same code (`VersionBlock`, rendered by `VersionBlockWidget`).
+- Version Block: a region of the instructor's file that holds alternative versions of the same code (`VersionBlock`). In the file's text it is an empty placeholder line; each client's editor fills that line with the variant it shows (see `src/client/projection.js`).
 - Variant: one version inside a Version Block (`Variant`, with its own `Document` of `kind: "variant"`). Instructors author variants; each student's response to a code exercise is also their own variant.
 - Response: a student's answer to an exercise (`ExerciseResponse`). Responses are grouped automatically when there are enough of them.
 - Simulated response: a fake student response generated for an exercise, e.g. for demos and testing (`SimulatedExerciseResponse`, `/simulate-responses`).
@@ -26,10 +26,11 @@ Important files and classes:
 - The instructor's interface is defined in `pages/instructor.html` and runs `src/client/instructor.js`.
 - The student's interface is defined in `pages/student-page.html` and runs `src/client/student-page.js`.
 - The file `src/client/code-editors.js` contains classes that represent the various code editors, including:
-  - InstructorCodeEditor: which is in charge of broadcasting instructor edits and creating/destroying embedded VersionBlockWidget objects.
-  - VariantCodeEditor: which is in charge of broadcasting instructor edits to variants (which live inside of the VersionBlockWidget).
-  - StudentCodeEditor: which is in charge of receiving instructor edits, including those that create new version blocks. 
-- The file `src/client/cm-version-widget.js` has the code for the VersionBlockWidget class.
+  - InstructorCodeEditor: broadcasts instructor edits (split into file edits and variant edits), and creates/dissolves version blocks.
+  - StudentCodeEditor: receives instructor edits, including those that create new version blocks; the student can type only in their own answer.
+  - HistoricalCodeEditor: a frozen, read-only snapshot for exercises whose live code is gone.
+- One CodeMirror editor per file, with no nested editors: each editor's text is "composed", i.e. the file with every Version Block's placeholder filled by the variant that client shows. The instructor and a student may show different variants, so the same edit lands at different positions for each. `src/client/projection.js` (pure, unit- and fuzz-tested) maps between the composed text and the file/variant documents; `src/client/cm-projection.js` is the CodeMirror glue (state field, edit filter, decorations).
+- The file `src/client/cm-version-widget.js` has one controller per Version Block (`InstructorVersionBlock`, `StudentVersionBlock`, `ReadOnlyVersionBlock`): the toolbar above the block's lines, and its exercise workflow.
 - The activity panel display logic is defined in `src/client/activities-panel.js`.
 - `src/client/activities-manager.js` defines an InstructorActivitiesManager and StudentActivitiesManager which both act as a model-controller for activities.
 - The database schema is defined in `src/server/models.js`.
@@ -46,6 +47,7 @@ Testing:
 
 Rules for the real-time sync code:
 - The server is the source of truth for documents. It applies an instructor edit before relaying it, relays with `socket.to(room)` (so the sender gets no echo), and answers a rejected edit with `EDIT_REJECTED`, which locks that instructor tab as stale.
+- `VERSION_BLOCK_CREATED` / `VERSION_BLOCK_DELETED` carry the file edit that goes with them (`edit`: carving the block's lines into its placeholder line, or putting the chosen variant's code back). The server applies it like an `INSTRUCTOR_EDIT` before relaying, so students apply both in one step.
 - Only one tab per lecture may edit. A second instructor tab is locked (read-only overlay); for students, the newest tab wins (via BroadcastChannel).
 - Instructor auth goes in the socket handshake (`io({ auth: { userId } })`), not in a message payload. socket.io-client sends buffered messages before it fires `connect`, so after a reconnect any auth sent as a message would arrive after the queued edits, and those edits would be dropped. Every instructor handler on the server is wrapped in `asInstructor(...)`.
 - The server assumes a single Node process (see the note on `LectureSession` in `src/server/models.js`). Don't introduce multiple workers or processes.

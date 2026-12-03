@@ -1164,27 +1164,43 @@ td {
   padding: 8px 0;
 }
 
-.cm-version-block-widget {
+/* A Version Block is drawn in two parts: a toolbar (block widget) above its region, and classes on
+   the region's own lines -- its code is part of the file's single editor (see cm-projection.js).
+   Flags like .exercise-open are on both the toolbar and every line. */
+.cm-vb-toolbar {
   width: 100%;
-  border-style: solid;
-  border-color: #646cffab;
-  border-width: 1px 0px 1px 0px;
-  background: #fff;
   box-sizing: border-box;
   position: relative;
-  min-height: 35px;
-  transition: border-color 0.2s;
-  overflow: hidden;
+  user-select: none;
+  /* Never widen the editor: its tabs wrap instead (else a narrow pane scrolls sideways). */
+  contain: inline-size;
 }
 
-.cm-version-block-widget::after {
-  content: '';
-  position: absolute;
-  left: calc(750px + 16px);
-  top: 0;
-  bottom: 0;
-  border-left: 1px dashed #646cffab;
-  pointer-events: none;
+/* Backgrounds on lines must be translucent: CodeMirror draws the selection BEHIND the text, so an
+   opaque line background would hide it. */
+.cm-line.cm-vb-line {
+  background-color: rgba(100, 108, 255, 0.03);
+  /* box-shadow: inset 2px 0 0 #646cffab; */
+}
+
+.cm-line.cm-vb-line.cm-vb-last {
+  border-bottom: 1px solid #646cffab;
+}
+
+.cm-line.cm-vb-line.exercise-open {
+  /* box-shadow: inset 2px 0 0 var(--live); */
+}
+
+.cm-line.cm-vb-line.exercise-open.cm-vb-last {
+  border-bottom: 2px dashed var(--live);
+}
+
+.cm-line.cm-vb-line.code-summary-active {
+  /* box-shadow: inset 2px 0 0 #22c55e; */
+}
+
+.cm-line.cm-vb-line.new-variant-flash {
+  animation: cm-version-block-new-variant-flash 1.0s ease-in-out 1;
 }
 
 .cm-version-block-toolbar {
@@ -1197,6 +1213,7 @@ td {
 
 .minimized .cm-version-block-toolbar {
   background: #f9f9fc;
+  border-bottom: 1px solid #646cffab;
 }
 
 .cm-version-block-toolbar-inner {
@@ -1396,24 +1413,21 @@ td {
   50%       { background-color: #646cff7b; }
 }
 
-.cm-version-block-widget.exercise-open {
-  /* animation: cm-version-block-border-flash 2.5s ease-in-out infinite; */
-  border-style: dashed;
-  border-color: var(--live);
-  border-width: 2px 0px 2px 0px;
+.cm-vb-toolbar.exercise-open .cm-version-block-toolbar {
+  border-top: 2px dashed var(--live);
 }
 
-.cm-version-block-widget.code-summary-active {
+.cm-vb-toolbar.code-summary-active .cm-version-block-toolbar {
   border-color: #22c55e;
 }
 
-.cm-version-block-widget.exercise-open .cm-version-block-toolbar{
+.cm-vb-toolbar.exercise-open .cm-version-block-toolbar{
   /* animation: cm-version-block-toolbar-flash 2.0s ease-in-out infinite; */
   background-color: #fff7ad;
 }
 
 /* The student's submitted answer is up to date: nothing left to do. */
-.cm-version-block-widget.exercise-open.answer-submitted .cm-version-block-toolbar {
+.cm-vb-toolbar.exercise-open.answer-submitted .cm-version-block-toolbar {
   background-color: #cae8c0;
 }
 
@@ -1421,13 +1435,10 @@ td {
    sidebar summary's "add to editor" button) -- a soft background tint over the widget's
    interior (behind the toolbar, which has its own opaque background and stays put). */
 @keyframes cm-version-block-new-variant-flash {
-  0%, 100% { background-color: #fff; }
-  20%      { background-color: #e3e5ff; }
+  0%, 100% { background-color: rgba(100, 108, 255, 0.03); }
+  20%      { background-color: rgba(100, 108, 255, 0.18); }
 }
 
-.cm-version-block-widget.new-variant-flash {
-  animation: cm-version-block-new-variant-flash 1.0s ease-in-out 1;
-}
 
 .cm-version-block-btn.cm-version-block-minimize {
   font-size: 11px;
@@ -1435,29 +1446,21 @@ td {
   display: none;
 }
 
-.cm-version-block-widget.minimized {
-  border-top: none;
-  border-left: none;
-  border-right: none;
-  border-radius: 0;
-  border-width: 1px;
-}
-
-.cm-version-block-widget.minimized .cm-version-block-toolbar {
+.cm-vb-toolbar.minimized .cm-version-block-toolbar {
   padding: 1px 6px;
 }
 
-.cm-version-block-widget.minimized .cm-version-block-toolbar-inner {
+.cm-vb-toolbar.minimized .cm-version-block-toolbar-inner {
   gap: 2px;
 }
 
-.cm-version-block-widget.minimized .cm-version-block-left,
-.cm-version-block-widget.minimized .cm-version-block-right,
-.cm-version-block-widget.minimized .cm-version-block-tabs {
+.cm-vb-toolbar.minimized .cm-version-block-left,
+.cm-vb-toolbar.minimized .cm-version-block-right,
+.cm-vb-toolbar.minimized .cm-version-block-tabs {
   gap: 0px;
 }
 
-.cm-version-block-widget.minimized .cm-version-block-tab {
+.cm-vb-toolbar.minimized .cm-version-block-tab {
   padding: 0 2px;
   border: none;
   background: transparent;
@@ -1466,33 +1469,33 @@ td {
   border-radius: 0;
 }
 
-.cm-version-block-widget.minimized .cm-version-block-tab:hover {
+.cm-vb-toolbar.minimized .cm-version-block-tab:hover {
   background: rgba(0, 0, 0, 0.06);
 }
 
-.cm-version-block-widget.minimized .cm-version-block-tab:not(:first-child)::before {
+.cm-vb-toolbar.minimized .cm-version-block-tab:not(:first-child)::before {
   content: "|";
   margin-right: 2px;
   color: #ccc;
 }
 
-.cm-version-block-widget.minimized .cm-version-block-tab.selected {
+.cm-vb-toolbar.minimized .cm-version-block-tab.selected {
   background: transparent;
   color: inherit;
   font-weight: bold;
   border: none;
 }
 
-.cm-version-block-widget.minimized .cm-version-block-tab-label {
+.cm-vb-toolbar.minimized .cm-version-block-tab-label {
   padding-left: 2px;
   padding-right: 2px;
 }
 
-.cm-version-block-widget.minimized .cm-version-block-tab-delete {
+.cm-vb-toolbar.minimized .cm-version-block-tab-delete {
   font-size: 10px;
 }
 
-.cm-version-block-widget.minimized .cm-version-block-btn {
+.cm-vb-toolbar.minimized .cm-version-block-btn {
   font-size: 10px;
   padding: 0 3px;
   line-height: 1.3;
@@ -1501,12 +1504,12 @@ td {
   border-radius: 0;
 }
 
-.cm-version-block-widget.minimized .cm-version-block-btn:hover {
+.cm-vb-toolbar.minimized .cm-version-block-btn:hover {
   background: rgba(0, 0, 0, 0.06);
 }
 
-.cm-version-block-widget.minimized .cm-version-block-response-count,
-.cm-version-block-widget.minimized .cm-version-block-timer {
+.cm-vb-toolbar.minimized .cm-version-block-response-count,
+.cm-vb-toolbar.minimized .cm-version-block-timer {
   font-size: 10px;
   padding: 0 3px;
   margin-right: 4px;
@@ -1812,7 +1815,7 @@ td {
 .poll-popover--anchored {
   position: absolute;
   top: 0;
-  z-index: 1000; /* above in-editor layers (.cm-version-block-widget) */
+  z-index: 1000; /* above in-editor layers (.cm-vb-toolbar) */
 }
 
 /* Shift the whole popover up when the anchored code is a single line, so it doesn't sit

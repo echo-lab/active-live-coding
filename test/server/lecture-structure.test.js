@@ -2,7 +2,8 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "../helpers/server.js";
-import { TestInstructor, joinStudent, closeAllClients, eventually, MSG } from "../helpers/clients.js";
+import { ChangeSet } from "@codemirror/state";
+import { TestInstructor, joinStudent, closeAllClients, eventually, settle, MSG } from "../helpers/clients.js";
 
 let server;
 before(async () => (server = await startServer()));
@@ -41,6 +42,66 @@ test("variants: add, edit, rename, delete -- but never the last one", async () =
   assert.match((await instructor.http.del(`/variant/${v0}`, me)).error, /last variant/);
   const [block] = (await instructor.reload()).versionBlocks;
   assert.deepEqual(block.variants.map((v) => v.id), [v0]);
+});
+
+test("creating and dissolving a version block carries its file edit, applied and relayed as one message", async () => {
+  const instructor = await TestInstructor.open(server.url);
+  const student = await joinStudent(server.url, instructor);
+  instructor.append("def f():\n    return 1\nf()\n");
+  await instructor.synced();
+
+  // The block's line becomes an empty placeholder line, in the same message that announces it.
+  const { versionBlockId, variantId, anchor } = await instructor.createVersionBlock({ anchorPos: 9, variantCode: "    return 1" });
+  const created = await student.waitFor(MSG.VERSION_BLOCK_CREATED);
+  assert.equal(created.edit.id, 1);
+  assert.equal(student.count(MSG.INSTRUCTOR_EDIT), 1); // only the append: no separate carving edit
+  await eventually(() => student.getDocText() === "def f():\n\nf()\n", { message: "student to apply the carving edit" });
+
+  // A student that falls behind catches up on the file AND its blocks' variants.
+  instructor.editVariant(variantId, { from: 11, to: 12, insert: "2" });
+  await student.waitFor(MSG.VARIANT_EDIT);
+  const doc = await instructor.http.get(`/doc/${instructor.mainFileId}`);
+  assert.deepEqual(doc.versionBlocks, [
+    { id: versionBlockId, from: anchor, to: anchor, variants: [{ id: variantId, name: "v0", code: "    return 2", docVersion: 2 }] },
+  ]);
+
+  // Dissolving puts the code back into the file, again in one message.
+  const before = { doc: instructor.text(), pos: anchor, docVersion: 2, userId: instructor.userId };
+  assert.equal((await instructor.http.del(`/version-block/${versionBlockId}`, before)).ok, true);
+  const fileDoc = instructor.files.get(instructor.mainFileId);
+  const flatten = ChangeSet.of([{ from: anchor, insert: "    return 2" }], fileDoc.text.length);
+  instructor.socket.emit(MSG.VERSION_BLOCK_DELETED, {
+    sessionId: instructor.sessionNumber,
+    fileId: instructor.mainFileId,
+    versionBlockId,
+    edit: { id: fileDoc.version, changes: flatten.toJSON(), ts: Date.now() },
+  });
+  fileDoc.text = flatten.apply(fileDoc.text);
+  fileDoc.version++;
+  await student.waitFor(MSG.VERSION_BLOCK_DELETED);
+  await instructor.synced();
+  assert.equal((await instructor.http.get(`/doc/${instructor.mainFileId}`)).doc.join("\n"), "def f():\n    return 2\nf()\n");
+  await eventually(() => student.getDocText() === "def f():\n    return 2\nf()\n", { message: "student to apply the flatten edit" });
+});
+
+test("a version block message whose file edit is stale is fenced, not relayed", async () => {
+  const instructor = await TestInstructor.open(server.url);
+  const student = await joinStudent(server.url, instructor);
+  instructor.append("x = 1\n");
+  await instructor.synced();
+  instructor.socket.emit(MSG.VERSION_BLOCK_CREATED, {
+    sessionId: instructor.sessionNumber,
+    fileId: instructor.mainFileId,
+    versionBlockId: 999,
+    from: 0,
+    variants: [],
+    edit: { id: 0, changes: ChangeSet.of([{ from: 0, to: 5 }], 6).toJSON(), ts: Date.now() }, // version 0 is old
+  });
+  const rejected = await instructor.waitFor(MSG.EDIT_REJECTED);
+  assert.equal(rejected.reason, "stale");
+  await settle();
+  assert.equal(student.count(MSG.VERSION_BLOCK_CREATED), 0);
+  assert.equal(instructor.text(), (await instructor.http.get(`/doc/${instructor.mainFileId}`)).doc.join("\n"));
 });
 
 test("files: create, edit, rename, delete -- broadcast to students, instructor-only", async () => {

@@ -224,6 +224,7 @@ function initialize({
     getCurrentCode: () => (draftEditor ?? workspace.activeEditor)?.currentCode() ?? "",
     onAbandonDraft: () => draftEditor?.abandonPollDraft(),
     getPollDraftAnchor: () => draftEditor?.getPollDraftAnchor() ?? null,
+    getPollDraftRange: () => draftEditor?.getPollDraftRange() ?? null,
     onHighlightChange: (highlighted) => draftEditor?.setPollDraftHighlighted(highlighted),
     showPollPopover: (args) => (draftEditor ?? workspace.activeEditor)?.showPollPopover(args),
     hidePollPopover: (key) => workspace.hidePollPopover(key),
@@ -262,7 +263,7 @@ function initialize({
     draftEditor = workspace.activeEditor;
     if (!draftEditor) return;
     draftEditor.startPollDraft({ from, to });
-    const at = draftEditor.getPollDraftAnchor()?.from;
+    const at = draftEditor.getPollDraftRange()?.from;
     pollCreatePopover.openForSelection({ code, at });
   }
 
@@ -364,6 +365,8 @@ function initialize({
 
   // Another tab's change reached us -- our copy is behind.
   workspace.addEventListener("stale", () => lockAsStale(OTHER_TAB_NOTICE));
+  // One of our editors noticed its text no longer matches the documents behind it (a bug).
+  workspace.addEventListener("outofstep", () => lockAsStale(OUT_OF_SYNC_NOTICE));
   // The server rejected one of our edits (and now ignores this socket).
   socket.on(SOCKET_MESSAGE_TYPE.EDIT_REJECTED, ({ sessionId, reason }) => {
     if (Number(sessionId) !== sessionNumber) return;

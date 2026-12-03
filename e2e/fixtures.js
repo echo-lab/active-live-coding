@@ -120,7 +120,7 @@ export function checkPage(page) {
 
 // MARK: Editors
 
-// The active file's editor (not the editors nested inside Version Blocks).
+// The active file's editor.
 export function editor(page) {
   return page.locator("#code-containers > .file-editor:visible > .cm-editor");
 }
@@ -190,9 +190,10 @@ export const livePoll = (page) => page.locator(".poll-popover", { hasText: "Live
 
 // MARK: Version Blocks
 
-// The Version Block widgets in the active file.
+// The Version Blocks in the active file -- each one's toolbar (its tabs and buttons). A block's code
+// is part of the file's editor (see blockText).
 export function versionBlocks(page) {
-  return editor(page).locator(".cm-version-block-widget");
+  return editor(page).locator(".cm-vb-toolbar");
 }
 
 // Selects whole lines and starts a code exercise on them ("Ask for code"). Returns the new block.
@@ -203,16 +204,36 @@ export async function createCodeExercise(instructor, { fromText, toText = fromTe
   return versionBlocks(instructor).nth(countBefore);
 }
 
-// The student's own, editable answer inside a Version Block.
-export function answerEditor(block) {
-  return block.locator(".cm-version-block-editor .cm-content[contenteditable=true]");
+// The code shown in the active file's `index`-th Version Block (the selected variant, or the
+// student's answer), read from the block's lines in the editor. Null if there's no such block.
+export async function blockText(page, index = 0) {
+  return editor(page).evaluate((el, index) => {
+    const groups = [];
+    let current = null;
+    for (const child of el.querySelector(".cm-content").children) {
+      if (child.matches(".cm-vb-toolbar") || child.querySelector(".cm-vb-toolbar")) groups.push((current = []));
+      else if (child.classList.contains("cm-vb-line") && current) current.push(child.textContent);
+      else current = null;
+    }
+    return groups[index]?.join("\n") ?? null;
+  }, index);
 }
 
-// Replaces the student's answer in `block` and submits it.
+// Polls blockText until it contains `expected`.
+export async function expectBlockText(page, expected, index = 0) {
+  await expect.poll(() => blockText(page, index)).toContain(expected);
+}
+
+// Replaces the student's answer (shown in the active file's first block) and submits it.
 export async function submitCodeAnswer(page, block, code) {
-  await answerEditor(block).click();
-  await page.keyboard.press("ControlOrMeta+A");
+  const lines = editor(page).locator(":scope > .cm-scroller > .cm-content > .cm-line.cm-vb-line");
+  const count = await lines.count();
+  await lines.first().click({ position: { x: 2, y: 5 } });
+  await page.keyboard.press("Home");
+  for (let i = 1; i < count; i++) await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+End");
   await page.keyboard.insertText(code);
+  await expectBlockText(page, code);
   await block.getByRole("button", { name: "Submit" }).click();
   await expect(block.getByRole("button", { name: "Resubmit" })).toBeVisible();
 }

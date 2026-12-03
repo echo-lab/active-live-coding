@@ -4,7 +4,6 @@ import "./style-side-panel.css";
 import "./style-review-lecture.css";
 
 import { createNoopSocket, GET_JSON_REQUEST } from "./utils.js";
-import { setVersionBlockReadOnly } from "./cm-version-widget.js";
 import { LectureFileSystem } from "./file-system.js";
 import { StudentWorkspace } from "./workspace.js";
 import { StudentActivitiesPanel } from "./activities-panel.js";
@@ -74,7 +73,6 @@ function initialize({ name, isFinished, sessionNumber, files = [], exercises = [
   document.querySelector("#session-name-display").innerText = `Lecture ID: ${name}`;
   reviewBannerEl.hidden = isFinished;
 
-  setVersionBlockReadOnly(true);
 
   const noopSocket = createNoopSocket();
 

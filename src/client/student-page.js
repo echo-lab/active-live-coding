@@ -5,7 +5,6 @@ import "./style-side-panel.css";
 import { getEmail, getUserID, joinLectureRoom, POST_JSON_REQUEST, showStaleTabOverlay, takeLectureFromUrl } from "./utils.js";
 
 import { io } from "socket.io-client";
-import { setVersionBlockReadOnly } from "./cm-version-widget.js";
 import { PythonCodeRunner } from "./code-runner.js";
 import {
   Console,
@@ -117,7 +116,6 @@ async function initialize({
 
   let sessionActive = true;
 
-  setVersionBlockReadOnly(true);
 
   const activitiesManager = new StudentActivitiesManager({
     sessionNumber,

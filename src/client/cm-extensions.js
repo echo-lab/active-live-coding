@@ -1,7 +1,7 @@
 import { EditorState, StateEffect, StateField, Facet } from "@codemirror/state";
 import { indentUnit, indentOnInput, syntaxHighlighting, defaultHighlightStyle, bracketMatching } from "@codemirror/language";
 import { python } from "@codemirror/lang-python";
-import { history, defaultKeymap, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, historyKeymap } from "@codemirror/commands";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { closeBrackets, autocompletion, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
 import { lintKeymap } from "@codemirror/lint";
@@ -247,11 +247,12 @@ const instructorCursorWidget = Decoration.widget({
 // Inlined from CodeMirror's basicSetup (see codemirror/dist/index.js), minus foldGutter()
 // and foldKeymap -- this app has no use for code folding, and the fold gutter column was
 // making the editor gutter unnecessarily wide by default.
+// No history() here: the composed editors add it themselves, in a compartment they can reset
+// (see cm-projection.js).
 export const basicExtensions = [
   lineNumbers(),
   highlightActiveLineGutter(),
   highlightSpecialChars(),
-  history(),
   drawSelection(),
   dropCursor(),
   EditorState.allowMultipleSelections.of(true),

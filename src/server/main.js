@@ -40,6 +40,7 @@ import {
   createDocument,
   getDocSnapshot,
   getAnchors,
+  currentContent,
   setContent,
   flushDoc,
   flushAll,
@@ -190,13 +191,36 @@ app.get("/doc/:docId", async (req, res) => {
       doc: text.toJSON(),
       docVersion: version,
       persistedVersion,
-      versionBlocks: [...versionBlocks].map(([id, pos]) => ({ id, from: pos, to: pos })),
+      versionBlocks: await versionBlocksWithVariants(versionBlocks),
     });
   } catch (error) {
     console.error("Error retrieving doc: ", error);
     res.json({ error: error.message });
   }
 });
+
+// [{id, from, to, variants: [{id, name, code, docVersion}]}] for a file's live blocks, given their
+// tracked anchors (Map<blockId, pos>), variants in creation order.
+async function versionBlocksWithVariants(anchors) {
+  if (anchors.size === 0) return [];
+  const blocks = await VersionBlock.findAll({
+    where: { id: [...anchors.keys()], deleted: false },
+    include: [{ model: Variant, include: [Document] }],
+  });
+  return Promise.all(
+    blocks.map(async (block) => {
+      const from = anchors.get(block.id);
+      const sorted = [...block.Variants].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+      const variants = await Promise.all(
+        sorted.map(async (v) => {
+          const { content, version } = await currentContent(v.Document);
+          return { id: v.id, name: v.name, code: content, docVersion: version };
+        }),
+      );
+      return { id: block.id, from, to: from, variants };
+    }),
+  );
+}
 
 // MARK: Create version block
 app.post("/version-block", async (req, res) => {
@@ -1298,12 +1322,41 @@ io.on("connection", async (socket) => {
   relay(SOCKET_MESSAGE_TYPE.EXERCISE_CREATED);
   relay(SOCKET_MESSAGE_TYPE.EXERCISE_FINISHED);
   relay(SOCKET_MESSAGE_TYPE.EXERCISE_DELETED);
-  relay(SOCKET_MESSAGE_TYPE.VERSION_BLOCK_CREATED);
   relay(SOCKET_MESSAGE_TYPE.VARIANT_ADDED);
   relay(SOCKET_MESSAGE_TYPE.VARIANT_RENAMED);
   relay(SOCKET_MESSAGE_TYPE.VARIANT_DELETED);
-  relay(SOCKET_MESSAGE_TYPE.VERSION_BLOCK_DELETED);
   relay(SOCKET_MESSAGE_TYPE.VARIANT_CURSOR);
+
+  // A version block appearing or being dissolved. msg.edit ({id, changes, ts}) is the file change
+  // that goes with it: carving the block's lines into an empty placeholder line, or putting the
+  // chosen variant's code back in its place. It's applied like an INSTRUCTOR_EDIT, and the whole
+  // message relayed only if accepted -- so students apply both in one step.
+  // VERSION_BLOCK_CREATED: {sessionId, fileId, versionBlockId, from (anchor after the edit), variants, edit}
+  // VERSION_BLOCK_DELETED: {sessionId, fileId, versionBlockId, edit}
+  const relayWithFileEdit = (type, afterApply = null) => {
+    socket.on(
+      type,
+      asInstructor((msg, lectureId) => {
+        const relayIt = () => socket.to(lectureRoom(lectureId)).emit(type, msg);
+        if (!msg.edit) return relayIt();
+        if (msg.fileId == null) return console.warn(`${type} with an edit but no fileId -- dropping`);
+        const edit = { ...msg.edit, sessionId: msg.sessionId, fileId: msg.fileId };
+        applyChange(msg.fileId, edit, (result) => {
+          if (!result.ok) return fence(edit, result);
+          afterApply?.(msg);
+          relayIt();
+        });
+      }),
+    );
+  };
+  relayWithFileEdit(SOCKET_MESSAGE_TYPE.VERSION_BLOCK_CREATED, (msg) => {
+    // Pin the anchor exactly where the client put it (right after the carving edit). POST
+    // /version-block registered it earlier at a position that had to be mapped forward.
+    registerVersionBlockAnchor(msg.fileId, msg.versionBlockId, msg.from, msg.edit.id + 1)
+      .then(() => flushDoc(msg.fileId))
+      .catch((err) => console.error(`Failed to pin version block #${msg.versionBlockId}'s anchor:`, err));
+  });
+  relayWithFileEdit(SOCKET_MESSAGE_TYPE.VERSION_BLOCK_DELETED);
 
   // From students, consumed by the instructor page only -- the payload carries the student's
   // user_id (which HTTP routes trust as a credential) and answer, so other students mustn't get it.

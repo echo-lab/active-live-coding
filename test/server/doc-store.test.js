@@ -31,8 +31,9 @@ test("file edits, variant edits, and anchors survive a server restart", async ()
   await server.restart(); // SIGTERM: the server's shutdown path flushes everything first
   const reopened = await TestInstructor.open(server.url, { sessionName: instructor.sessionName, userId: instructor.userId });
 
-  assert.equal(reopened.text(), "# top\na = 1\nb = 2\n");
-  assert.equal(reopened.files.get(reopened.mainFileId).version, 2);
+  // Creating the block carved its line into an empty placeholder line (one more version).
+  assert.equal(reopened.text(), "# top\na = 1\n\n");
+  assert.equal(reopened.files.get(reopened.mainFileId).version, 3);
   const [block] = reopened.lecture.versionBlocks;
   assert.equal(block.id, versionBlockId);
   assert.equal(block.from, 12);
