@@ -279,7 +279,7 @@ export function buildDetailHeader(ex, { onBack, position = null, onPrev = null, 
 }
 
 // The card under the breadcrumb: type label + status chip, the full title, a meta line, and an
-// optional "Show in code" button.
+// optional "Scroll to code" button.
 export function buildSummaryCard(ex, { meta, live = ex.end_ts == null, tick = true, onShowInCode = null }) {
   const removed = isAnchorDeleted(ex);
   const card = el("div", "summary-card");
@@ -287,7 +287,7 @@ export function buildSummaryCard(ex, { meta, live = ex.end_ts == null, tick = tr
   const top = el("div", "summary-card-top");
   top.append(el("span", "summary-card-type", KIND_LABELS[activityKind(ex)]));
   top.append(buildStatusChip(ex, removed ? "removed" : live ? "live" : "done", { tick }));
-
+i
   const isCode = ex.type === "CODE_VARIANT";
   const fullTitle = isCode ? activityPreviewText(ex) : (ex.instructions || "(no instructions)");
   const title = el("div", "summary-card-title" + (isCode ? " is-code" : ""), fullTitle);
@@ -295,7 +295,7 @@ export function buildSummaryCard(ex, { meta, live = ex.end_ts == null, tick = tr
   const bottom = el("div", "summary-card-bottom");
   bottom.append(el("span", "summary-card-meta", meta));
   if (onShowInCode) {
-    const show = el("button", "summary-card-show", "Show in code");
+    const show = el("button", "summary-card-show", "Scroll to code");
     show.type = "button";
     show.title = removed ? "Show the snapshot of this exercise's removed code" : "Switch to this exercise's file and scroll to it";
     show.addEventListener("click", () => onShowInCode());
